@@ -1,0 +1,34 @@
+# ReaderVega
+
+epubunum's reader for the Fire TV Sticks that run Vega OS: read-along
+books (EPUB 3 with media overlays) streamed from BookManager on your
+computer, or from a library on the web (Public: free LibriVox read-along
+books), read aloud with each word lit as it is spoken.
+
+The other readers are one Delphi program in
+[WhisperBooks/Epubunum](https://github.com/WhisperBooks/Epubunum)
+(Windows, macOS, Linux, Steam Deck, Android - Fire OS TVs and sticks
+included - iPhone and iPad), and the Apple TV's is Swift in
+[WhisperBooks/ReaderTVOS](https://github.com/WhisperBooks/ReaderTVOS).
+Vega OS is not Android, so this one is React Native for Vega
+(TypeScript). It does the same things, and talks to BookManager the same
+way: see Epubunum's `notes/Link-protocol.md`.
+
+## Status
+
+Started 2026-11-30. Nothing to run yet: the project is made from Amazon's
+helloWorld template (Vega SDK 2.0, React Native 0.83) and grows from
+there. `CLAUDE.md` has the plan and where it stands.
+
+## Building
+
+On a Mac with Amazon's Vega SDK and CLI, in this folder:
+
+    npm install
+    npm run build:app
+
+then, with a Vega Fire TV Stick in Developer Mode connected
+(`vega device list`):
+
+    vega device install-app --packagePath build/armv7-release/ReaderVega_armv7.vpkg
+    vega device launch-app --appName com.epubunum.reader.main
