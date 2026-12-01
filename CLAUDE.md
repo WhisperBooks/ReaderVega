@@ -1002,4 +1002,28 @@ NO PACKAGE CHANGE. Files: src/Book.ts, src/Page.tsx, src/Version.ts
   ~100 % at the last page; a jump at a chapter change only as big as
   that chapter's share of the book.
 
-Last number used: 29
+- 17:20 the owner pushed zips 25 - 29 ("Plays page OK", 2508c27 -
+  checked here: every file the same as the zips' but package.json /
+  package-lock.json, the owner's own); "one last one - autoplay on
+  entry".
+
+## Zip 30 (on top of 2508c27 "Plays page OK"): autoplay on entry
+NO PACKAGE CHANGE. Files: src/Book.ts, src/PageMenu.tsx, src/App.tsx,
+src/Settings.ts, src/Version.ts (30), CLAUDE.md.
+- Book.autoplay: once a book is open and its chapter shown, it plays
+  from the kept word (else the first narrated chapter's start; a
+  chapter without a voice = the next one that has one) - "sound:
+  autoplay" in the log. The player prepared at the open is the one
+  played (zip 17).
+- The page's menu: an Autoplay row (< On > / < Off >) after Text size -
+  Left / Right / OK switch it; kept (AsyncStorage "autoplay", on when
+  never set).
+- TO SEE: a book chosen - the voice starts by itself from the kept
+  word, no spinner for long; Autoplay off, Back, the book again - it
+  waits paused for Play/Pause; Play/Pause after an autoplay pauses
+  (Vega's media session may take that press - zip 25's lines say which).
+- NEXT SESSION: CLAUDE.md is ~59 KB - move the older zip sections to
+  archive/CLAUDE.001 first; then the library as the Apple TV's, and the
+  5311-clip chapter's 4.2 s timed in parts.
+
+Last number used: 30

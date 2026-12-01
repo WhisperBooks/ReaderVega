@@ -38,6 +38,8 @@ export function cleanHost(text: string): string {
 const KEY_SPEED = 'speed';
 /** Storage key of the page's text size (a scale of its own sizes). */
 const KEY_TEXT_SIZE = 'textSize';
+/** Storage key of autoplay ('1' / '0'). */
+const KEY_AUTOPLAY = 'autoplay';
 
 /**
  * A kept number, or a default.
@@ -73,6 +75,22 @@ export async function keepSpeed(speed: number): Promise<void> {
  */
 export function keptTextSize(): Promise<number> {
   return keptNumber(KEY_TEXT_SIZE, 1);
+}
+
+/**
+ * Autoplay: a book plays as soon as it opens (on when never set).
+ * @returns on or off.
+ */
+export async function keptAutoplay(): Promise<boolean> {
+  return (await AsyncStorage.getItem(KEY_AUTOPLAY)) !== '0';
+}
+
+/**
+ * Keeps autoplay.
+ * @param on on or off.
+ */
+export async function keepAutoplay(on: boolean): Promise<void> {
+  await AsyncStorage.setItem(KEY_AUTOPLAY, on ? '1' : '0');
 }
 
 /**

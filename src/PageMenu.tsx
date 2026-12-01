@@ -5,7 +5,7 @@ import {FlatList, StyleSheet, Text, View} from 'react-native';
 import {ContentsItem} from './Book';
 
 /** The menu's rows, in order (ReaderTVOS's PageMenu: the highlight's rows come later). */
-export const MENU_ROWS = ['play', 'resume', 'contents', 'speed', 'textSize', 'library'] as const;
+export const MENU_ROWS = ['play', 'resume', 'contents', 'speed', 'textSize', 'autoplay', 'library'] as const;
 
 /** One of the menu's rows. */
 export type MenuRow = (typeof MENU_ROWS)[number];
@@ -49,6 +49,8 @@ interface PageMenuProps {
   textSize: number;
   /** The book's contents. */
   contents: ContentsItem[];
+  /** Autoplay is on. */
+  autoplay: boolean;
 }
 
 /**
@@ -69,6 +71,8 @@ function rowName(row: MenuRow, playing: boolean): string {
       return 'Speed';
     case 'textSize':
       return 'Text size';
+    case 'autoplay':
+      return 'Autoplay';
     case 'library':
       return 'Library';
   }
@@ -82,7 +86,7 @@ function rowName(row: MenuRow, playing: boolean): string {
  * @param props the menu's state and the values it shows.
  * @returns the panel, or nothing when closed.
  */
-export const PageMenu = ({menu, playing, speed, textSize, contents}: PageMenuProps) => {
+export const PageMenu = ({menu, playing, speed, textSize, contents, autoplay}: PageMenuProps) => {
   const list = useRef<FlatList<ContentsItem> | null>(null);
 
   // the chosen entry kept in view
@@ -136,7 +140,13 @@ export const PageMenu = ({menu, playing, speed, textSize, contents}: PageMenuPro
     <View style={styles.panel}>
       {MENU_ROWS.map((row, i) => {
         const value =
-          row === 'speed' ? `< ${speed.toFixed(2)}x >` : row === 'textSize' ? `< ${Math.round(textSize * PARA_PT)} pt >` : '';
+          row === 'speed'
+            ? `< ${speed.toFixed(2)}x >`
+            : row === 'textSize'
+              ? `< ${Math.round(textSize * PARA_PT)} pt >`
+              : row === 'autoplay'
+                ? `< ${autoplay ? 'On' : 'Off'} >`
+                : '';
         return (
           <View key={row} style={[styles.row, i === menu.row && styles.chosen]}>
             <Text style={styles.rowText}>{rowName(row, playing)}</Text>

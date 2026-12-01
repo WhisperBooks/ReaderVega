@@ -142,6 +142,8 @@ export class Book {
   private sliceFor: SliceFor | null = null;
   /** Its chapters. */
   private chapterList: Chapter[] = [];
+  /** A book plays as soon as it opens, from its kept place (the menu's Autoplay - zip 30). */
+  autoplay = true;
   /** Each spine file's start in the book's text, bytes (its uncompressed size summed); the last = the whole. */
   private chapterStarts: number[] = [0];
   /** Each block's start in the chapter shown, characters; the last = the whole. */
@@ -322,6 +324,10 @@ export class Book {
       } else {
         const first = Math.max(0, pkg.chapters.findIndex((c) => c.overlay !== ''));
         await this.show(first, 1);
+      }
+      if (this.autoplay && mine === this.generation && !this.state.problem && !this.state.playing) {
+        log('sound: autoplay');
+        this.play();
       }
     } catch (e) {
       if (mine === this.generation) {

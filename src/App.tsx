@@ -10,7 +10,17 @@ import {LinkState, LinkWatcher} from './LinkWatcher';
 import {Sound} from './Sound';
 import {Book, BookState} from './Book';
 import {Page} from './Page';
-import {cleanHost, keepManagerHost, keepSpeed, keepTextSize, keptSpeed, keptTextSize, managerHost} from './Settings';
+import {
+  cleanHost,
+  keepAutoplay,
+  keepManagerHost,
+  keepSpeed,
+  keepTextSize,
+  keptAutoplay,
+  keptSpeed,
+  keptTextSize,
+  managerHost,
+} from './Settings';
 import {MENU_CLOSED, MENU_ROWS, MenuState, PageMenu, SPEEDS, TEXT_SIZES} from './PageMenu';
 import {Storage} from './Storage';
 
@@ -118,6 +128,7 @@ export const App = () => {
   const [menu, setMenu] = useState<MenuState>(MENU_CLOSED);
   const menuRef = useRef<MenuState>(MENU_CLOSED);
   const textSizeRef = useRef(1);
+  const [autoplay, setAutoplay] = useState(true);
   // the size the page is drawn at: follows textSize once Left / Right rest
   // for PAGE_SIZE_WAIT_MS (a new size draws every word again - zip 28)
   const [pageSize, setPageSize] = useState(1);
@@ -178,6 +189,8 @@ export const App = () => {
         setRate(rateRef.current);
         textSizeRef.current = await keptTextSize();
         setTextSize(textSizeRef.current);
+        book.autoplay = await keptAutoplay();
+        setAutoplay(book.autoplay);
         const host = await managerHost();
         if (host) {
           watcher.start(host);
@@ -450,6 +463,8 @@ export const App = () => {
         textSizeRef.current = stepIn(TEXT_SIZES, textSizeRef.current, step);
         setTextSize(textSizeRef.current);
         keepTextSize(textSizeRef.current);
+      } else if (row === 'autoplay') {
+        flipAutoplay();
       }
     } else if (type === 'menu') {
       showMenu(MENU_CLOSED);
@@ -467,6 +482,8 @@ export const App = () => {
         textSizeRef.current = stepIn(TEXT_SIZES, textSizeRef.current, 1);
         setTextSize(textSizeRef.current);
         keepTextSize(textSizeRef.current);
+      } else if (row === 'autoplay') {
+        flipAutoplay();
       } else if (row === 'library') {
         showMenu(MENU_CLOSED);
         book.close();
@@ -474,6 +491,14 @@ export const App = () => {
         go('library');
       }
     }
+  };
+
+  /** Autoplay on / off, kept. */
+  const flipAutoplay = () => {
+    book.autoplay = !book.autoplay;
+    setAutoplay(book.autoplay);
+    keepAutoplay(book.autoplay);
+    log(`book: autoplay ${book.autoplay ? 'on' : 'off'}`);
   };
 
   /** The next speed (the library's Speed button). */
@@ -532,7 +557,7 @@ export const App = () => {
 
       {mode === 'book' && (
         <Page book={bk} starting={bk.playing && !soundStarted} textSize={pageSize}>
-          <PageMenu menu={menu} playing={bk.playing} speed={rate} textSize={textSize} contents={bk.contents} />
+          <PageMenu menu={menu} playing={bk.playing} speed={rate} textSize={textSize} contents={bk.contents} autoplay={autoplay} />
         </Page>
       )}
 
