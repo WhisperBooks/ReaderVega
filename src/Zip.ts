@@ -1,5 +1,7 @@
 // ReaderVega - epubunum's reader for Vega Fire TV.
 
+import {Slicer} from './Slice';
+
 /** Reads bytes anywhere in a book: at offset, length bytes (fewer only at its end). */
 export type ReadAt = (offset: number, length: number) => Promise<Uint8Array>;
 
@@ -40,7 +42,51 @@ function u32(data: Uint8Array, at: number): number {
 }
 
 /**
- * Bytes as UTF-8 text (names in the ZIP).
+ * Bytes as UTF-8 text: decoded into UTF-16 code units, the string made 4096
+ * at a time (zip 44: the character-at-a-time string took as long as the
+ * XML's parse). A bad sequence gives U+FFFD.
+ * @param data the bytes.
+ * @param slicer when given, the thread is given back as the work goes (long texts).
+ * @returns the text.
+ */
+async function decodeUtf8(data: Uint8Array, slicer: Slicer | null): Promise<string> {
+  const units = new Uint16Array(data.length);
+  let n = 0;
+  let i = 0;
+  const len = data.length;
+  while (i < len) {
+    if (slicer && (i & 0x3fff) === 0 && slicer.dueNow()) {
+      await slicer.pause();
+    }
+    const c = data[i++];
+    if (c < 0x80) {
+      units[n++] = c;
+    } else if (c >= 0xc0 && c < 0xe0 && i < len) {
+      units[n++] = ((c & 0x1f) << 6) | (data[i++] & 0x3f);
+    } else if (c >= 0xe0 && c < 0xf0 && i + 1 < len) {
+      units[n++] = ((c & 0x0f) << 12) | ((data[i] & 0x3f) << 6) | (data[i + 1] & 0x3f);
+      i += 2;
+    } else if (c >= 0xf0 && c < 0xf8 && i + 2 < len) {
+      const cp = (((c & 0x07) << 18) | ((data[i] & 0x3f) << 12) | ((data[i + 1] & 0x3f) << 6) | (data[i + 2] & 0x3f)) - 0x10000;
+      i += 3;
+      units[n++] = 0xd800 + (cp >> 10);
+      units[n++] = 0xdc00 + (cp & 0x3ff);
+    } else {
+      units[n++] = 0xfffd;
+    }
+  }
+  const parts: string[] = [];
+  for (let at = 0; at < n; at += 4096) {
+    parts.push(String.fromCharCode.apply(null, units.subarray(at, Math.min(at + 4096, n)) as unknown as number[]));
+    if (slicer && slicer.dueNow()) {
+      await slicer.pause();
+    }
+  }
+  return parts.join('');
+}
+
+/**
+ * Bytes as UTF-8 text (names in the ZIP - short).
  * @param data the bytes.
  * @returns the text.
  */
@@ -61,6 +107,16 @@ export function utf8(data: Uint8Array): string {
     }
   }
   return out;
+}
+
+/**
+ * Bytes as UTF-8 text, in slices (a file's text - may be MBs).
+ * @param data the bytes.
+ * @param slicer the work's clock.
+ * @returns the text.
+ */
+export function utf8Long(data: Uint8Array, slicer: Slicer): Promise<string> {
+  return decodeUtf8(data, slicer);
 }
 
 /**

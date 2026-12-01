@@ -8,12 +8,14 @@ import {
   Clip,
   EpubArchive,
   folderOf,
-  overlayClips,
+  lastClipsWay,
+  overlayClipsFromBytes,
   readContents,
   readPackage,
 } from './Epub';
 import {errorText, log} from './Log';
 import {Sound, SoundState} from './Sound';
+import {Slicer} from './Slice';
 import {Storage} from './Storage';
 import {ReadAt} from './Zip';
 
@@ -390,10 +392,26 @@ export class Book {
     let blocks: Block[] = [];
     let clips: Clip[] = [];
     try {
-      blocks = chapterBlocks(await zip.text(item.path));
+      // each step timed, the thread given back every 40 ms (zip 44 - zip 43's crash)
+      const slicer = new Slicer();
+      const kb = (path: string) => {
+        const e = zip.entries.get(path);
+        return e ? `${Math.round(e.size / 1024)} KB${e.method === 8 ? ` (${Math.round(e.compressedSize / 1024)} KB deflated)` : ''}` : '?';
+      };
+      const xhtml = await zip.text(item.path, slicer);
+      const tx = zip.lastTimes;
+      let t = Date.now();
+      blocks = await chapterBlocks(xhtml, slicer);
+      let timed = `XHTML ${kb(item.path)} read ${tx.read} ms, inflated ${tx.inflate}, text ${tx.decode}, ${blocks.length} blocks ${Date.now() - t}`;
       if (item.overlay) {
-        clips = overlayClips(await zip.text(item.overlay), folderOf(item.overlay));
+        // the SMIL read from its bytes (zip 45), the quick way when it is plain (zip 46)
+        const smil = await zip.data(item.overlay, slicer);
+        const ts = zip.lastTimes;
+        t = Date.now();
+        clips = await overlayClipsFromBytes(smil, folderOf(item.overlay), slicer);
+        timed += `; SMIL ${kb(item.overlay)} read ${ts.read} ms, inflated ${ts.inflate}, ${clips.length} clips (${lastClipsWay}) ${Date.now() - t}`;
       }
+      log(`book: chapter ${index + 1} timed - ${timed}; the thread given back ${slicer.pauses} times`);
       // where each audio file lies in the book: played from there
       for (const audio of new Set(clips.map((c) => c.audio))) {
         if (this.audioUrls.has(audio) || this.audioWhy.has(audio)) {
@@ -411,7 +429,7 @@ export class Book {
             this.audioUrls.set(audio, url);
             log(`sound: ${audio} at ${offset}, ${(entry.size / 1048576).toFixed(1)} MB`);
           } else {
-            this.audioWhy.set(audio, 'no sound from this library on this TV yet');
+            this.audioWhy.set(audio, 'its library has no /slice for this book');
           }
         }
       }

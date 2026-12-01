@@ -50,7 +50,16 @@ import {
 import {freeBytes} from './Files';
 import {Storage} from './Storage';
 import {CoverState, CoverStore} from './Covers';
-import {BOOKMANAGER_ID, LIBRARIES, libraryInfo, PUBLIC_ID, WebLibraries, webReadAt, WebState} from './Libraries';
+import {
+  BOOKMANAGER_ID,
+  LIBRARIES,
+  libraryInfo,
+  PUBLIC_ID,
+  WebLibraries,
+  webReadAt,
+  webSliceUrl,
+  WebState,
+} from './Libraries';
 import {ReadAt} from './Zip';
 
 /** Log lines shown at the foot of the screen. */
@@ -582,7 +591,9 @@ export const App = () => {
       size: b.size,
       available: list.answered && b.size > 0,
       readAt: webReadAt(b.url),
-      sliceFor: () => '',
+      // the book's audio by its library's /slice (Public: EpubUnum zip 544's Worker)
+      sliceFor: (offset: number, length: number, type: string) =>
+        webSliceUrl(libraryInfo(id), b, offset, length, type),
       downloadFor: (offset: number, length: number) => ({
         url: b.url,
         headers: {Range: `bytes=${offset}-${offset + length - 1}`},

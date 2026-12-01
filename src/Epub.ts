@@ -1,8 +1,9 @@
 // ReaderVega - epubunum's reader for Vega Fire TV.
 
 import {inflate} from './Inflate';
-import {localName, readXml} from './Xml';
-import {readZipDirectory, ReadAt, utf8, ZipEntry} from './Zip';
+import {Slicer} from './Slice';
+import {decodeEntities, localName, readXml} from './Xml';
+import {readZipDirectory, ReadAt, utf8, utf8Long, ZipEntry} from './Zip';
 
 /**
  * A streamed EPUB, as ReaderTVOS's ZipArchive + EpubPackage + XHTMLText +
@@ -165,6 +166,9 @@ export function smilSeconds(text: string): number {
   return parseFloat(v) || 0;
 }
 
+/** A char over 0x7F (a string made byte for char from UTF-8 that is not ASCII). */
+const NOT_ASCII = /[\u0080-\u00ff]/;
+
 /** Fonts may be obfuscated; any other encryption is copy protection. */
 const FONT_ALGORITHMS = ['http://www.idpf.org/2008/embedding', 'http://ns.adobe.com/pdf/enc#RC'];
 
@@ -184,6 +188,8 @@ export class EpubArchive {
   private readonly dataOffsets = new Map<string, number>();
   /** The book's size. */
   private readonly size: number;
+  /** The last data() / text(): ms reading, inflating, decoding the text (the log's "timed" line). */
+  lastTimes = {read: 0, inflate: 0, decode: 0};
 
   /**
    * An archive over its directory.
@@ -262,13 +268,16 @@ export class EpubArchive {
    * An entry's bytes, inflated when deflated: one range for the header and
    * the data (a second only when the header's name and extra are long).
    * @param name the entry.
+   * @param slicer the work's clock (the thread given back while inflating).
    * @returns the bytes.
    */
-  async data(name: string): Promise<Uint8Array> {
+  async data(name: string, slicer: Slicer = new Slicer()): Promise<Uint8Array> {
     const entry = this.entry(name);
     if (entry.flags & 1) {
       throw new Error(name + ': encrypted');
     }
+    const t0 = Date.now();
+    this.lastTimes = {read: 0, inflate: 0, decode: 0};
     const wanted = Math.min(30 + HEADER_SLACK + entry.compressedSize, this.size - entry.headerOffset);
     const got = await this.readAt(entry.headerOffset, wanted);
     const offset = EpubArchive.offsetFrom(entry, got);
@@ -280,11 +289,15 @@ export class EpubArchive {
     } else {
       raw = await this.readAt(offset, entry.compressedSize);
     }
+    this.lastTimes.read = Date.now() - t0;
     if (entry.method === 0) {
       return raw;
     }
     if (entry.method === 8) {
-      return inflate(raw, entry.size);
+      const t1 = Date.now();
+      const out = await inflate(raw, entry.size, slicer);
+      this.lastTimes.inflate = Date.now() - t1;
+      return out;
     }
     throw new Error(`${name}: compressed in a way not read here (method ${entry.method})`);
   }
@@ -292,10 +305,14 @@ export class EpubArchive {
   /**
    * An entry as text (UTF-8, a BOM dropped).
    * @param name the entry.
+   * @param slicer the work's clock (the thread given back as it goes).
    * @returns the text.
    */
-  async text(name: string): Promise<string> {
-    const s = utf8(await this.data(name));
+  async text(name: string, slicer: Slicer = new Slicer()): Promise<string> {
+    const bytes = await this.data(name, slicer);
+    const t = Date.now();
+    const s = await utf8Long(bytes, slicer);
+    this.lastTimes.decode = Date.now() - t;
     return s.charCodeAt(0) === 0xfeff ? s.slice(1) : s;
   }
 }
@@ -311,7 +328,7 @@ export async function readPackage(zip: EpubArchive): Promise<EpubPackage> {
   }
   if (zip.entries.has('META-INF/encryption.xml')) {
     const algorithms: string[] = [];
-    readXml(await zip.text('META-INF/encryption.xml'), {
+    await readXml(await zip.text('META-INF/encryption.xml'), {
       start(name, attrs) {
         if (localName(name) === 'encryptionmethod' && attrs.Algorithm) {
           algorithms.push(attrs.Algorithm);
@@ -323,7 +340,7 @@ export async function readPackage(zip: EpubArchive): Promise<EpubPackage> {
     }
   }
   let opfPath = '';
-  readXml(await zip.text('META-INF/container.xml'), {
+  await readXml(await zip.text('META-INF/container.xml'), {
     start(name, attrs) {
       if (!opfPath && localName(name) === 'rootfile' && attrs['full-path']) {
         opfPath = attrs['full-path'];
@@ -352,7 +369,7 @@ export async function readPackage(zip: EpubArchive): Promise<EpubPackage> {
   let uniqueId = '';
   let reading = '';
   let text = '';
-  readXml(await zip.text(opfPath), {
+  await readXml(await zip.text(opfPath), {
     start(name, attrs) {
       switch (localName(name)) {
         case 'package':
@@ -485,9 +502,10 @@ const SKIP_NAMES = new Set(['head', 'script', 'style', 'title']);
  * A chapter's XHTML made into blocks (ReaderTVOS's XHTMLText): the head,
  * scripts and styles left out, white space made single.
  * @param xhtml the chapter.
+ * @param slicer the work's clock (the thread given back as it goes).
  * @returns the blocks.
  */
-export function chapterBlocks(xhtml: string): Block[] {
+export async function chapterBlocks(xhtml: string, slicer: Slicer = new Slicer()): Promise<Block[]> {
   const blocks: Block[] = [];
   const stack: {name: string; id: string; note: boolean}[] = [];
   let raw: Segment[] = [];
@@ -554,7 +572,7 @@ export function chapterBlocks(xhtml: string): Block[] {
     level = 0;
   };
 
-  readXml(xhtml, {
+  await readXml(xhtml, {
     start(n, attrs) {
       const name = localName(n);
       if (SKIP_NAMES.has(name)) {
@@ -598,22 +616,337 @@ export function chapterBlocks(xhtml: string): Block[] {
         }
       }
     },
-  });
+  }, slicer);
   finish();
   return blocks;
+}
+
+/**
+ * A <par> of the one plain shape the quick way reads: <text src="...#id"/>
+ * then <audio src="..." clipBegin="..." clipEnd="..."/>, double quotes,
+ * no prefix, only spaces between.
+ */
+const PLAIN_PAR =
+  /<par(?:\s+(?:[^>]*[^>/\s])?)?\s*>\s*<text\s+src="[^"#]*#([^"]*)"\s*\/>\s*<audio\s+src="([^"]*)"\s+clipBegin="([^"]*)"\s+clipEnd="([^"]*)"\s*\/>\s*<\/par\s*>/g;
+/** Every <audio> tag, any case (each one a clip at most). */
+const ANY_AUDIO = /<audio\b/gi;
+/** A tag with a prefix ("<smil:par"). */
+const PREFIXED_TAG = /<\/?[A-Za-z_][\w.-]*:/;
+
+/**
+ * The SMIL's clips THE QUICK WAY (zip 46), or null when the file is not
+ * plain enough: the bytes made a string natively (byte for char), and each
+ * clip found by one regular expression - the engine's own loop, not the
+ * reader's - where zip 45 went through the bytes one by one (5.2 s for A
+ * Christmas Carol's 26,011 clips on the stick). Null - and the byte reader
+ * reads it - when anything could make the two differ: a byte over 0x7F,
+ * an entity, a comment, CDATA, a processing instruction after the first, a
+ * prefixed tag, or any <audio> (any case) the expression did not take.
+ * @param bytes the SMIL's bytes.
+ * @param folder its folder in the ZIP (for the audio's path).
+ * @param slicer the work's clock (the thread given back as it goes).
+ * @returns the clips, or null.
+ */
+async function quickClips(bytes: Uint8Array, folder: string, slicer: Slicer): Promise<Clip[] | null> {
+  // a UTF-8 BOM passed over
+  const start = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  const parts: string[] = [];
+  for (let i = start; i < bytes.length; i += 8192) {
+    if (slicer.dueNow()) {
+      await slicer.pause();
+    }
+    parts.push(String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 8192, bytes.length)) as unknown as number[]));
+  }
+  const s = parts.join('');
+  if (NOT_ASCII.test(s) || s.indexOf('&') >= 0 || s.indexOf('<!--') >= 0 || s.indexOf('<![') >= 0 || s.indexOf('<?', 1) >= 0) {
+    return null;
+  }
+  const bang = s.indexOf('<!');
+  if (bang >= 0) {
+    // only a DOCTYPE with no internal subset, and nothing else "<!"
+    const gt = s.indexOf('>', bang);
+    if (s.substr(bang, 9) !== '<!DOCTYPE' || gt < 0 || s.substring(bang, gt).indexOf('[') >= 0 || s.indexOf('<!', bang + 2) >= 0) {
+      return null;
+    }
+  }
+  if (PREFIXED_TAG.test(s)) {
+    return null;
+  }
+  if (slicer.dueNow()) {
+    await slicer.pause();
+  }
+  const clips: Clip[] = [];
+  const audioPaths = new Map<string, string>();
+  let matched = 0;
+  PLAIN_PAR.lastIndex = 0;
+  for (;;) {
+    if (slicer.due()) {
+      await slicer.pause();
+    }
+    const m = PLAIN_PAR.exec(s);
+    if (!m) {
+      break;
+    }
+    matched++;
+    const textId = m[1];
+    const src = m[2];
+    if (!textId || !src) {
+      continue;
+    }
+    let audio = audioPaths.get(src);
+    if (audio === undefined) {
+      audio = resolvePath(src, folder);
+      audioPaths.set(src, audio);
+    }
+    const begin = smilSeconds(m[3] || '0');
+    const end = smilSeconds(m[4] || '0');
+    clips.push({textId, audio, begin, end: Math.max(end, begin)});
+  }
+  // every <audio> taken, else the byte reader
+  let audios = 0;
+  ANY_AUDIO.lastIndex = 0;
+  for (;;) {
+    if (slicer.due()) {
+      await slicer.pause();
+    }
+    if (!ANY_AUDIO.exec(s)) {
+      break;
+    }
+    audios++;
+  }
+  return audios === matched ? clips : null;
+}
+
+/** How the last SMIL was read: 'quick' (one expression), 'bytes' (byte by byte) or 'text' (UTF-16, the old parser). */
+export let lastClipsWay = '';
+
+/** "<" */
+const LT = 0x3c;
+/** ">" */
+const GT = 0x3e;
+
+/**
+ * The SMIL's clips READ FROM ITS BYTES (zip 45): the same rules as
+ * overlayClips - a <par>'s <text src="...#id"> and its <audio src clipBegin
+ * clipEnd> make a clip - but no text of the whole file is made and no
+ * general XML is parsed: the tags are found with the bytes' own indexOf, only
+ * <par>, <text> and <audio> are looked into, and only their few attribute
+ * values become strings. Zip 44's timed line: A Christmas Carol's 4.2 MB
+ * SMIL took 3.8 s to become text and 5.9 s to parse on the stick. Comments
+ * and <!...> / <?...?> are passed over. A SMIL in UTF-16 (a BOM FF FE / FE
+ * FF) is read the old way.
+ * @param bytes the SMIL's bytes.
+ * @param folder its folder in the ZIP (for the audio's path).
+ * @param slicer the work's clock (the thread given back as it goes).
+ * @returns the clips.
+ */
+export async function overlayClipsFromBytes(
+  bytes: Uint8Array,
+  folder: string,
+  slicer: Slicer = new Slicer(),
+): Promise<Clip[]> {
+  if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) {
+    lastClipsWay = 'text';
+    return overlayClips(await utf8Long(bytes, slicer), folder, slicer);
+  }
+  const quick = await quickClips(bytes, folder, slicer);
+  if (quick) {
+    lastClipsWay = 'quick';
+    return quick;
+  }
+  lastClipsWay = 'bytes';
+  const n = bytes.length;
+  const clips: Clip[] = [];
+  const audioPaths = new Map<string, string>();
+  let inPar = false;
+  let textId = '';
+  let at = 0;
+  /**
+   * A value's text (UTF-8; entities replaced).
+   * @param from its first byte.
+   * @param to after its last.
+   * @returns the text.
+   */
+  const value = (from: number, to: number): string => {
+    let ascii = true;
+    for (let i = from; i < to; i++) {
+      if (bytes[i] >= 0x80) {
+        ascii = false;
+        break;
+      }
+    }
+    const raw = ascii ? String.fromCharCode.apply(null, bytes.subarray(from, to) as unknown as number[]) : utf8(bytes.subarray(from, to));
+    return raw.indexOf('&') >= 0 ? decodeEntities(raw) : raw;
+  };
+  while (at < n) {
+    if (slicer.due()) {
+      await slicer.pause();
+    }
+    const lt = bytes.indexOf(LT, at);
+    if (lt < 0) {
+      break;
+    }
+    const c1 = bytes[lt + 1];
+    if (c1 === 0x21) {
+      // "<!": a comment to "-->", else (CDATA, DOCTYPE) to its ">"
+      if (bytes[lt + 2] === 0x2d && bytes[lt + 3] === 0x2d) {
+        let i = lt + 4;
+        for (;;) {
+          i = bytes.indexOf(GT, i);
+          if (i < 0 || (bytes[i - 1] === 0x2d && bytes[i - 2] === 0x2d && i - 2 >= lt + 4)) {
+            break;
+          }
+          i++;
+        }
+        at = i < 0 ? n : i + 1;
+      } else {
+        const gt = bytes.indexOf(GT, lt + 2);
+        at = gt < 0 ? n : gt + 1;
+      }
+      continue;
+    }
+    if (c1 === 0x3f) {
+      const gt = bytes.indexOf(GT, lt + 2);
+      at = gt < 0 ? n : gt + 1;
+      continue;
+    }
+    const closing = c1 === 0x2f;
+    // the name, its prefix ("smil:") passed over
+    let i = closing ? lt + 2 : lt + 1;
+    let nameFrom = i;
+    while (i < n) {
+      const c = bytes[i];
+      if (c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d || c === GT || c === 0x2f) {
+        break;
+      }
+      if (c === 0x3a) {
+        nameFrom = i + 1;
+      }
+      i++;
+    }
+    const len = i - nameFrom;
+    // par, text, audio - the only tags looked into (any case, as localName: "| 0x20" lowers a letter)
+    const lc = (k: number) => bytes[nameFrom + k] | 0x20;
+    const isPar = len === 3 && lc(0) === 0x70 && lc(1) === 0x61 && lc(2) === 0x72;
+    const isText = len === 4 && lc(0) === 0x74 && lc(1) === 0x65 && lc(2) === 0x78 && lc(3) === 0x74;
+    const isAudio = len === 5 && lc(0) === 0x61 && lc(1) === 0x75 && lc(2) === 0x64 && lc(3) === 0x69 && lc(4) === 0x6f;
+    if (closing) {
+      const gt = bytes.indexOf(GT, i);
+      at = gt < 0 ? n : gt + 1;
+      if (isPar) {
+        inPar = false;
+      }
+      continue;
+    }
+    // the attributes (quoted values may hold ">"); only src, clipBegin, clipEnd kept
+    let src = '';
+    let clipBegin = '';
+    let clipEnd = '';
+    let selfClosing = false;
+    while (i < n) {
+      let c = bytes[i];
+      while (c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d) {
+        c = bytes[++i];
+      }
+      if (i >= n) {
+        break;
+      }
+      if (c === GT) {
+        i++;
+        break;
+      }
+      if (c === 0x2f) {
+        selfClosing = true;
+        i++;
+        continue;
+      }
+      const aFrom = i;
+      while (i < n) {
+        c = bytes[i];
+        if (c === 0x3d || c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d || c === GT || c === 0x2f) {
+          break;
+        }
+        i++;
+      }
+      const aTo = i;
+      while (bytes[i] === 0x20 || bytes[i] === 0x09 || bytes[i] === 0x0a || bytes[i] === 0x0d) {
+        i++;
+      }
+      if (bytes[i] !== 0x3d) {
+        continue;
+      }
+      i++;
+      while (bytes[i] === 0x20 || bytes[i] === 0x09 || bytes[i] === 0x0a || bytes[i] === 0x0d) {
+        i++;
+      }
+      let vFrom: number;
+      let vTo: number;
+      const q = bytes[i];
+      if (q === 0x22 || q === 0x27) {
+        vFrom = i + 1;
+        const close = bytes.indexOf(q, vFrom);
+        vTo = close < 0 ? n : close;
+        i = vTo + 1;
+      } else {
+        vFrom = i;
+        while (i < n && bytes[i] !== 0x20 && bytes[i] !== GT && bytes[i] !== 0x09 && bytes[i] !== 0x0a && bytes[i] !== 0x0d) {
+          i++;
+        }
+        vTo = i;
+      }
+      if (!(isText || isAudio)) {
+        continue;
+      }
+      const aLen = aTo - aFrom;
+      if (aLen === 3 && bytes[aFrom] === 0x73 && bytes[aFrom + 1] === 0x72 && bytes[aFrom + 2] === 0x63) {
+        src = value(vFrom, vTo);
+      } else if (isAudio && aLen === 9 && bytes[aFrom + 4] === 0x42) {
+        // clipBegin
+        if (value(aFrom, aTo) === 'clipBegin') {
+          clipBegin = value(vFrom, vTo);
+        }
+      } else if (isAudio && aLen === 7 && bytes[aFrom + 4] === 0x45) {
+        // clipEnd
+        if (value(aFrom, aTo) === 'clipEnd') {
+          clipEnd = value(vFrom, vTo);
+        }
+      }
+    }
+    at = i;
+    if (isPar) {
+      inPar = !selfClosing;
+      textId = '';
+    } else if (isText && inPar) {
+      const hash = src.indexOf('#');
+      if (hash >= 0) {
+        textId = src.slice(hash + 1);
+      }
+    } else if (isAudio && inPar && src && textId) {
+      const begin = smilSeconds(clipBegin || '0');
+      const end = smilSeconds(clipEnd || '0');
+      let audio = audioPaths.get(src);
+      if (audio === undefined) {
+        audio = resolvePath(src, folder);
+        audioPaths.set(src, audio);
+      }
+      clips.push({textId, audio, begin, end: Math.max(end, begin)});
+    }
+  }
+  return clips;
 }
 
 /**
  * A SMIL document's clips, in order (ReaderTVOS's MediaOverlay).
  * @param smil the document.
  * @param folder its folder in the ZIP.
+ * @param slicer the work's clock (the thread given back as it goes).
  * @returns the clips.
  */
-export function overlayClips(smil: string, folder: string): Clip[] {
+export async function overlayClips(smil: string, folder: string, slicer: Slicer = new Slicer()): Promise<Clip[]> {
   const clips: Clip[] = [];
   let inPar = false;
   let textId = '';
-  readXml(smil, {
+  await readXml(smil, {
     start(n, attrs) {
       const name = localName(n);
       if (name === 'par') {
@@ -636,7 +969,7 @@ export function overlayClips(smil: string, folder: string): Clip[] {
         inPar = false;
       }
     },
-  });
+  }, slicer);
   return clips;
 }
 
@@ -686,7 +1019,7 @@ export async function readContents(zip: EpubArchive, pkg: EpubPackage): Promise<
       let depth = 0;
       let href = '';
       let text = '';
-      readXml(await zip.text(pkg.navPath), {
+      await readXml(await zip.text(pkg.navPath), {
         start(n, attrs) {
           const name = localName(n);
           if (name === 'nav') {
@@ -740,7 +1073,7 @@ export async function readContents(zip: EpubArchive, pkg: EpubPackage): Promise<
       let depth = 0;
       let inText = false;
       const labels: string[] = [];
-      readXml(await zip.text(pkg.ncxPath), {
+      await readXml(await zip.text(pkg.ncxPath), {
         start(n, attrs) {
           const name = localName(n);
           if (name === 'navpoint') {

@@ -293,7 +293,7 @@ export class CoverStore {
           }
         } else if (c.method === 8) {
           // its bytes where they lie (one read), inflated here, shown as data: (cannot be kept)
-          const bytes = inflate(await book.readAt(c.offset, c.length), c.size);
+          const bytes = await inflate(await book.readAt(c.offset, c.length), c.size);
           uri = `data:${c.type};base64,${base64(bytes)}`;
           how = `deflated - data: (${Math.round(bytes.length / 1024)} KB, not kept)`;
         } else {

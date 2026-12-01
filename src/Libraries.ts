@@ -19,6 +19,13 @@ export interface LibraryInfo {
   about: string;
   /** Its list's address ('' = BookManager's: /books). */
   listUrl: string;
+  /**
+   * Its /slice ('' = none): an address that serves part of one of its books
+   * as a file of its own, as BookManager's /slice - the player's way to a
+   * book's stored audio (EpubUnum zip 544: a Cloudflare Worker beside the
+   * public library's bucket).
+   */
+  sliceUrl: string;
 }
 
 /** BookManager's library's id. */
@@ -36,6 +43,7 @@ export const LIBRARIES: LibraryInfo[] = [
     name: 'BookManager',
     about: 'Your own books, streamed from BookManager on your computer (on the same network as this TV).',
     listUrl: '',
+    sliceUrl: '',
   },
   {
     id: PUBLIC_ID,
@@ -44,6 +52,7 @@ export const LIBRARIES: LibraryInfo[] = [
       "Free read-along books from epubunum's public library: texts out of copyright with LibriVox's " +
       'public domain recordings, streamed over the internet.',
     listUrl: 'https://public.libunum.com/library.json',
+    sliceUrl: 'https://public.libunum.com/slice',
   },
 ];
 
@@ -103,6 +112,25 @@ export async function readRange(url: string, offset: number, length: number): Pr
     throw new Error(`HTTP ${answer.status} for bytes ${offset}-${offset + length - 1}`);
   }
   return answer.status === 200 ? answer.bytes.subarray(0, length) : answer.bytes;
+}
+
+/**
+ * The address a player streams part of a web book from: its library's
+ * /slice (GET /slice?path=P&offset=N&length=L&type=T - notes/Link-protocol.md
+ * 10), P the book's path in the list. '' when the library has no /slice, or
+ * the book is not one of the list's own (an https address of its own).
+ * @param info the library.
+ * @param book the book.
+ * @param offset the part's first byte.
+ * @param length its length.
+ * @param type its media type.
+ * @returns the address, or ''.
+ */
+export function webSliceUrl(info: LibraryInfo, book: WebBook, offset: number, length: number, type: string): string {
+  if (!info.sliceUrl || book.path.includes('://')) {
+    return '';
+  }
+  return `${info.sliceUrl}?path=${encode(book.path)}&offset=${offset}&length=${length}&type=${encode(type)}`;
 }
 
 /**

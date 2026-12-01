@@ -8,6 +8,8 @@
  * as written rather than stopping the read.
  */
 
+import {Slicer} from './Slice';
+
 /** Told what the reader finds. */
 export interface XmlHandler {
   /**
@@ -71,14 +73,19 @@ function isSpace(c: number): boolean {
 }
 
 /**
- * Reads a document, telling the handler what it finds.
+ * Reads a document, telling the handler what it finds; with a slicer the
+ * thread is given back as it goes (a chapter, a SMIL - zip 44).
  * @param xml the document's text.
  * @param handler told of elements and text.
+ * @param slicer the work's clock (none: in one go - a small file).
  */
-export function readXml(xml: string, handler: XmlHandler): void {
+export async function readXml(xml: string, handler: XmlHandler, slicer: Slicer | null = null): Promise<void> {
   const n = xml.length;
   let at = 0;
   while (at < n) {
+    if (slicer && slicer.due()) {
+      await slicer.pause();
+    }
     const lt = xml.indexOf('<', at);
     if (lt < 0) {
       if (handler.text) {

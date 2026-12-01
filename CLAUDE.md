@@ -564,7 +564,8 @@ NEXT, in order:
    - shown by /slice), Select Library and Public (ZIP 35 - its sound
    waits for the Worker: an EpubUnum zip), Recent, the library's menu (OK held = the menu).
 2. The 5311-clip chapter (Project Hail Mary, 4.2 s) timed in parts:
-   inflate, XML, blocks, clips.
+   inflate, XML, blocks, clips - ZIP 44 logs every chapter's parts (and
+   reads them in slices, a faster inflate - zip 43's crash).
 3. Later: a Keys row in the page's menu (the foot's key line went in
    zip 29), the highlight's settings, Vega Media Controls, the Public
    library, the icon and the Appstore.
@@ -963,4 +964,152 @@ src/Version.ts (42), CLAUDE.md.
   Select Library. Text size and Speed: the book's menu only.
 - TO SEE: the Menu key's rows.
 
-Last number used: 42
+- 19:46 - 20:11 THE WORKER (Epubunum's web/public-slice - EpubUnum zips
+  543 (not used), 544, 545): GET /slice?path=P&offset=N&length=L&type=T
+  for the public library, as BookManager's /slice. The owner deployed it
+  from the Mac (npx wrangler deploy): https://epubunum-public-slice.libunum.workers.dev
+  and, after zip 545 (the route before the bucket's table),
+  https://public.libunum.com/slice - curl 20:11: HTTP 200, audio/mp4,
+  1000 bytes, accept-ranges, the CORS header, the body "PK...mimetype
+  application/epub+zip". (The route needed a minute: the first curl, at
+  the deploy's end, had the bucket's own 404.) The redeploy turned the
+  workers.dev address off ("workers_dev" not set) - `workers_dev = true`
+  for the next EpubUnum zip.
+
+## Zip 43 (on top of zip 42): Public's sound - the Worker's /slice
+NO PACKAGE CHANGE. Files: src/Libraries.ts, src/App.tsx, src/Book.ts,
+src/Version.ts (43), README.md, CLAUDE.md.
+- LibraryInfo.sliceUrl: Public's = https://public.libunum.com/slice
+  (BookManager's: '' - its own /slice by its address and token).
+- webSliceUrl: <sliceUrl>?path=<the book's path in the list>&offset&
+  length&type - a web book's chapter audio played from there, exactly as
+  BookManager's books (the player, the seeks, the speed - nothing else
+  changes). A book with an https address of its own (not the list's):
+  no /slice ("sound: ... cannot be played - its library has no /slice
+  for this book").
+- TO SEE: a Public book opened - "sound: <audio> at <offset>, N MB" and
+  the voice; seek (Left / Right, Up / Down), speed, pause - as with
+  BookManager's; THE FIRST HTTPS ADDRESS THE STICK'S PLAYER IS GIVEN
+  (zip 03's https probe was never answered in these notes): if it does
+  not play, the log's W3CMEDIA / MEDIA_PLAYERV2 lines say why. The
+  Worker's CPU time on its Metrics page after a few plays (free plan:
+  10 ms a request).
+
+- 20:21 ZIP 43'S RUN - A CRASH (0.0.43, the log): Public's A Christmas
+  Carol opened (29 entries, 4 chapters, 3 narrated; the contents read
+  at 5.3 s), then nothing - no chapter line, no "sound:" - and at
+  20:21:51 Vega's watchdog: "Thread 'JSReactThread' (19) detected to be
+  unresponsive ... Requesting application termination" (8 s). THE
+  CAUSE, from the log and the code: one synchronous stretch in
+  Book.show - the chapter's XHTML and SMIL inflated (our inflate read a
+  bit at a time: ~130 KB/s on the stick - the covers' times), decoded
+  (a string built a character at a time) and parsed, none giving the
+  thread back. A Christmas Carol is one long chapter read word by word:
+  a SMIL of MBs. (The sound itself never started - not the Worker.)
+  Measured here without a JIT (closest to Hermes): the old inflate 13
+  MB/s, the stick ~0.13 - the stick ~50 - 100 times slower; a 4.3 MB
+  SMIL: inflate 332 ms old / 84 new, the text 408 ms, the parse 435.
+
+## Zip 44 (on top of zip 43): a chapter read in slices, faster, each step timed
+NO PACKAGE CHANGE. Files: src/Slice.ts (new), src/Inflate.ts,
+src/Zip.ts, src/Xml.ts, src/Epub.ts, src/Book.ts, src/Covers.ts,
+src/Version.ts (44), CLAUDE.md.
+- Slice.ts (Slicer): the JavaScript thread given back every 40 ms
+  (await a setTimeout 0) - the screen and the remote stay alive, the
+  watchdog never fires; due() reads the clock every 64 calls (hot
+  loops), dueNow() at once (coarse loops).
+- Inflate.ts: TABLE-DRIVEN (each Huffman table a lookup of all its
+  codes: one look a symbol; the bit buffer local; copyWithin for long
+  copies) and async in slices. 4 - 5 x the old here (more on Hermes
+  expected - no JIT there). Checked against zlib: 98 streams (stored,
+  fixed, dynamic, Huffman-only, RLE; text, random, repeats, empty) all
+  right; truncated input refused, never a loop.
+- Zip.ts: utf8Long - the text decoded into UTF-16 code units, the
+  string made 4096 at a time, in slices (utf8 kept for short names).
+- Xml.ts: readXml async; with a slicer it gives the thread back as it
+  goes. Epub: chapterBlocks / overlayClips async with a slicer;
+  EpubArchive.data / text take one; every readXml awaited.
+- Book.show: "book: chapter N timed - XHTML <size> (<deflated>) read A
+  ms, inflated B, text C, N blocks D; SMIL ... read, inflated, text, N
+  clips E; the thread given back N times" - Next 2's "timed in parts",
+  for every chapter.
+- Checked here on a made-up book like A Christmas Carol (one chapter,
+  659 paragraphs, 29,655 word clips: XHTML 1.4 MB, SMIL 3.6 MB): the
+  same text, blocks and clips as the old code; no stretch over 45 ms
+  without the thread given back (with and without a JIT).
+- TO SEE: A Christmas Carol (Public) opened - no crash; THE TIMED LINE
+  (how long each step takes on the stick - the next work goes where the
+  time is); then its sound (zip 43's test); Project Hail Mary's 5311-
+  clip chapter's timed line (4.2 s before).
+
+- 20:31 ZIP 44'S RUN (0.0.44, the owner: "Slow start"): NO CRASH. PUBLIC'S
+  SOUND PLAYS - the stick's player takes the Worker's https address (A
+  Christmas Carol "loadedmetadata ... the player plays at 28.14 s"; A
+  Scandal in Bohemia the same); places kept (reopened at eu-w326, then
+  eu-w416). THE TIMED LINE (A Christmas Carol, chapter 2 - one chapter
+  of 689 blocks, 26011 word clips; ~15 s, the same at every open):
+  XHTML 883 KB (152 deflated): read 195 ms, inflated 573, text 760,
+  blocks 2317; SMIL 4232 KB (248 deflated): read 139, inflated 887,
+  TEXT 3818, CLIPS 5876; the thread given back 330 times. A Scandal in
+  Bohemia (8530 clips): ~5.8 s. The time is the SMIL's text and parse.
+
+## Zip 45 (on top of zip 44): the SMIL read from its bytes
+NO PACKAGE CHANGE. Files: src/Epub.ts, src/Book.ts, src/Version.ts (45),
+CLAUDE.md.
+- Epub.overlayClipsFromBytes: the same rules as overlayClips (a <par>'s
+  <text src="...#id"> and its <audio src clipBegin clipEnd>; tags in any
+  case, any prefix) but on the BYTES: no text of the whole file, no
+  general XML parse - tags found with the bytes' indexOf, only par /
+  text / audio looked into, only src / clipBegin / clipEnd made into
+  strings (UTF-8 and entities as before); comments, <!...>, <?...?>
+  passed over; a UTF-16 SMIL read the old way. In slices.
+- Book.show uses it: the timed line now "SMIL ... read, inflated, N clips
+  from the bytes".
+- Checked here: the same clips as the old parser in 12 cases (prefixes,
+  capitals, comments holding tags, entities, both quotes, spaces around
+  "=", attribute order, UTF-8 ids, a text outside a par, a self-closing
+  par, no "#", a DOCTYPE, two audios in a par, newlines in tags) and on
+  a 4.3 MB SMIL of 40,000 clips. Without a JIT: 716 ms (text + parse) ->
+  297 (from the bytes) - ~2.4 x; the stick's 9.7 s should be ~4.
+  (A native-regex reader was tried: no faster - the per-clip work is
+  what is left.)
+- NEXT (its own zip): each chapter's blocks and clips KEPT on the stick
+  (a JSON file in /cache, the 1 GiB rule) - a reopen without parsing.
+- TO SEE: A Christmas Carol's timed line - "clips from the bytes" ms.
+
+- RUN (2026-12-01 20:37, 0.0.45): A Christmas Carol chapter 2, twice,
+  11.05 s and 11.4 s: XHTML read 135, inflated 610, text 751, blocks
+  2423; SMIL read 156, inflated 872, 26011 clips from the bytes 5205
+  (was 9.7 s: text 3818 + parse 5876); ~0.9 s after (sentences, ids).
+  A Scandal in Bohemia chapter 3: 4.25 s (8530 clips 1996). Sound plays.
+
+## Zip 46 (on top of zip 45): the SMIL the quick way
+NO PACKAGE CHANGE. Files: src/Epub.ts, src/Book.ts, src/Version.ts (46),
+CLAUDE.md.
+- Epub.quickClips, tried first by overlayClipsFromBytes: the bytes made
+  a string natively (String.fromCharCode.apply, 8 KB at a time), then
+  ONE regular expression per clip for the plain shape - <par ...>
+  <text src="...#id"/> <audio src="..." clipBegin="..." clipEnd="..."/>
+  </par>, double quotes, no prefix, spaces only between - the engine's
+  own loop doing the scanning the byte reader did in the reader's code.
+  (Zip 45's "native regex: no faster" was a regex per TAG; this is one
+  per PAR.)
+- Null - and zip 45's byte reader reads it, unchanged - whenever the two
+  could differ: a byte over 0x7F (a UTF-8 BOM passed over first), "&",
+  "<!--", "<![", "<?" after the first, a DOCTYPE with a subset, a
+  prefixed tag, or an <audio> (any case) the expression did not take
+  (counted with /<audio\b/gi).
+- Epub.lastClipsWay: 'quick' | 'bytes' | 'text'; the timed line now
+  "N clips (quick) ms".
+- Checked here: 24 cases (both ways chosen) and 20,000 random mixes of
+  plain and odd pars - the same clips as zip 45's reader every time
+  (8447 of them the quick way); Carol-like 26,011-clip SMILs (seconds
+  and clock forms) the same. Without a JIT: ~250 ms -> ~95 (~2.7 x);
+  the stick's 5.2 s should be ~2.
+- STILL ~4 s of XHTML (inflate 0.6, text 0.75, blocks 2.4) and ~0.9 s
+  after. NEXT, own zips: each chapter's blocks and clips KEPT on the
+  stick (JSON in /cache, the 1 GiB rule) - a reopen without parsing;
+  then the page shown before the clips are read.
+- TO SEE: Carol's timed line - "26011 clips (quick) ... ms".
+
+Last number used: 46
