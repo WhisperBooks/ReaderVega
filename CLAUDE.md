@@ -1026,4 +1026,22 @@ src/Settings.ts, src/Version.ts (30), CLAUDE.md.
   archive/CLAUDE.001 first; then the library as the Apple TV's, and the
   5311-clip chapter's 4.2 s timed in parts.
 
-Last number used: 30
+- 17:24 ZIP 30's RUN (the owner): autoplay "plays a very short bit
+  from the start of the book then gets it right". The cause, from the
+  code: the open's prepared player had its src set but no metadata yet
+  when autoplay came; playFrom played at once and the seek waited for
+  loadedmetadata - the file's first moments heard. A press of Play
+  seconds later never met it; a new player with autoplay (another
+  audio file) had the same gap.
+
+## Zip 31 (on top of zip 30): never heard before the seek
+NO PACKAGE CHANGE. Files: src/Sound.ts, src/Version.ts (31), CLAUDE.md.
+- Sound: a player is never played before its metadata has come and the
+  seek is set - playFrom on a player still loading, and every new
+  player (autoplay false now), wait (playWhenReady); seekNow sets
+  currentTime then plays. A pause or stop meanwhile cancels the wait.
+- TO SEE: a book opened with autoplay - the voice starts at the kept
+  word with nothing before it; a chapter in another audio file the
+  same; whether the wait for the metadata is felt (the spinner).
+
+Last number used: 31

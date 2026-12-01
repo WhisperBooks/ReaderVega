@@ -58,6 +58,8 @@ export class Sound {
   private ready = false;
   /** The player's initialize() and src, done ('' when none). */
   private loading: Promise<void> | null = null;
+  /** Play once the metadata has come and the seek is set - never before, or the file's start is heard first (zip 31). */
+  private playWhenReady = false;
   /** Who is told. */
   private listeners = new Set<SoundListener>();
   /** The state, replaced at every change. */
@@ -115,12 +117,15 @@ export class Sound {
       try {
         this.pendingSeek = at;
         this.pendingSince = Date.now();
+        this.set({...this.state, ended: false, settled: false});
         if (this.ready) {
           p.currentTime = at;
-        }
-        this.set({...this.state, ended: false, settled: false});
-        if (p.paused) {
-          p.play();
+          if (p.paused) {
+            p.play();
+          }
+        } else {
+          // the metadata not here yet: played by seekNow, after its seek
+          this.playWhenReady = true;
         }
         this.setRate(rate);
       } catch (e) {
@@ -196,6 +201,14 @@ export class Sound {
           log('sound: seek - ' + errorText(e));
         }
       }
+      if (this.playWhenReady) {
+        this.playWhenReady = false;
+        try {
+          player.play();
+        } catch (e) {
+          log('sound: play - ' + errorText(e));
+        }
+      }
     };
     q.addEventListener('loadedmetadata', seekNow);
     for (const name of ['loadedmetadata', 'playing', 'pause', 'seeked', 'ended', 'timeupdate']) {
@@ -230,11 +243,11 @@ export class Sound {
         if (this.player !== player) {
           return;
         }
-        q.autoplay = play;
+        // never autoplay: the start of the file would be heard before the
+        // seek - seekNow plays once the metadata is here (zip 31)
+        q.autoplay = false;
+        this.playWhenReady = play;
         q.src = url;
-        if (play) {
-          player.play();
-        }
         this.setRate(rate);
       } catch (e) {
         log('sound: ' + errorText(e));
@@ -250,6 +263,7 @@ export class Sound {
   /** Pauses. */
   pause(): void {
     const p = this.player as any;
+    this.playWhenReady = false;
     if (p && !p.paused) {
       p.pause();
     }
@@ -278,6 +292,7 @@ export class Sound {
     this.address = '';
     this.pendingSeek = -1;
     this.ready = false;
+    this.playWhenReady = false;
     this.loading = null;
     this.set({...NONE, rate: this.state.rate});
     if (!player) {
