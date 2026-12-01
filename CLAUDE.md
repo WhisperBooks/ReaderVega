@@ -282,6 +282,21 @@ at the end) or marked as a third party's or as NOT FOUND - to be tried.
   find.
 - (notes/Link-protocol.md 6a, the reader-started pairing: done in
   EpubUnum zip 539.)
+- AUTOPLAY IN THE LIBRARY'S MENU (the owner 2026-12-01 19:44: "autoplay
+  is a good idea though - that wants to be added to the rest"): the
+  Delphi reader's library menu and the Apple TV's (ReaderTVOS's
+  LibraryMenu - a ReaderTVOS zip, its own session) get an Autoplay row
+  (On / Off, kept) as ReaderVega's zip 41 - 42.
+- EpubUnum zip 542 (2026-12-01 17:45, made at the owner's word while the
+  work is here: notes/OtherPlatforms.md - Vega, LG webOS, Samsung Tizen,
+  one web reader for both, the CORS BookManager and the Public library's
+  bucket would need, a Worker /slice for the Public library's sound)
+  changed no CLAUDE.md and no VERSION_BUILD: zips 539 - 541 were not
+  pushed, so their copies could not be seen. Owed: CLAUDE.md's "Last
+  number used" and VERSION_BUILD to 542 (or the end zip's own number),
+  and a line under Next pointing at notes/OtherPlatforms.md (its section
+  7: after the Vega work - BookManager's CORS, then a web reader for LG
+  and Samsung).
 - The Apple TV reader cannot reach the files before the first narrated
   chapter (title, epigraph) - the owner 2026-12-01 12:55; ReaderVega
   zip 21's Up / Down past a file's ends and Play on a silent page are
@@ -545,8 +560,9 @@ NOT YET CONFIRMED BY A LOG OR A LOOK: zip 25's Play/Pause lines (which
 presses the system took, which the reader); zip 29's progress figures.
 
 NEXT, in order:
-1. The library as the Apple TV's (ReaderTVOS): covers, Recent, the
-   library's menu (OK held = the menu).
+1. The library as the Apple TV's (ReaderTVOS): covers (ZIPS 33 - 34
+   - shown by /slice), Select Library and Public (ZIP 35 - its sound
+   waits for the Worker: an EpubUnum zip), Recent, the library's menu (OK held = the menu).
 2. The 5311-clip chapter (Project Hail Mary, 4.2 s) timed in parts:
    inflate, XML, blocks, clips.
 3. Later: a Keys row in the page's menu (the foot's key line went in
@@ -559,4 +575,392 @@ WORKING NOTES: code is checked here against stand-in types for the
 Vega libraries (a tsc project in /tmp) - gone in a new session; make
 them again if wanted. Nothing is ever built here.
 
-Last number used: 32
+- 17:32 - 17:51 the owner: would an LG TV version work? (he has an LG
+  TV and an LG developer account; a Samsung test set ~GBP 160) - written
+  up in Epubunum's notes/OtherPlatforms.md (EpubUnum zip 542; above,
+  under Owed to Epubunum); "OK - Vega - continue".
+
+## Zip 33 (on top of 5d9fdf5 "AutoPlay handover"): the library as covers
+NO PACKAGE CHANGE. Files: src/Covers.ts (new), src/Epub.ts, src/App.tsx,
+src/Version.ts (33), README.md, CLAUDE.md.
+- Next 1's first part (the library as the Apple TV's): the list of file
+  names replaced by a grid of covers, 6 a row (the Apple TV's 5, one
+  more - the log keeps the foot), the cover's width from the screen's;
+  the title (dc:title, else the file name) and author under each; a
+  yellow frame on the focused one; the book opened last's title amber
+  and focused first; faint + "Unavailable" while BookManager is away
+  (the books kept from the last /books), "Cannot be read here" for a
+  copy-protected book (not opened: "library: chose ... - <why>").
+  Pair / BookManager's address / Speed moved to the top row. The
+  status: "<BookManager> - N books" (+ " (unavailable)"; "away,
+  looking at <address>" while it does not answer).
+- Epub.ts: EpubPackage.coverPath - the item marked cover-image, else
+  EPUB 2's meta "cover", else a picture whose id or path says cover
+  (ReaderTVOS's findCover).
+- Covers.ts (CoverStore, as ReaderTVOS's): each book's package read once,
+  one book at a time, in the library's order, while BookManager answers
+  and is paired; kept in AsyncStorage "bookMeta" (path -> size, title,
+  author, dc:identifier, problem, the cover's place: offset, length,
+  size, method, type) - a book listed with another size is read again;
+  a read that fails is tried again after 60 s. A STORED cover (method 0)
+  is shown by its /slice address (type = its media type) - nothing read
+  here, and from the next run not even the package; a DEFLATED one is
+  read (one /book call where it lies) and inflated each run, shown as a
+  data: address (base64 of our own). Log: "cover: <file> - stored - by
+  /slice" / "deflated - N KB inflated, data:" (+ "(package read)") in N
+  ms; "cover: N books' titles kept from before"; the first picture
+  shown each way ("cover: the first picture by /slice shown") and
+  EVERY picture not shown ("... NOT shown - <why>") - the Image's own
+  answer; a cover not shown falls back to its title.
+- The log's second line: "screen: W x H" (the layout's units).
+- Simulated here (made-up EPUBs: a stored cover, a deflated one, EPUB
+  2's meta cover, a copy-protected book): the right bytes by both ways,
+  the titles and authors, the refusal; a second run 1 read in all (the
+  deflated cover).
+- TO SEE: which way the covers come and whether Vega's Image shows them
+  (an http /slice uri with the cleartext policy; a data: uri) - THE LOG
+  of the library's first showing; the screen's units ("screen:"); the
+  grid's size and focus (Up / Down / Left / Right between covers, Up to
+  the buttons); memory with many large covers (not measured); the time
+  to the last cover on the first run, and on the next.
+
+- 18:19 ZIP 33's RUN (the owner's screenshot): THE COVERS SHOW BY
+  /slice (stored covers; Vega's Image takes the http address). THE
+  STICK LAYS OUT ON 960 x 540 (the covers ~108 units wide, the fonts
+  twice the size meant - "Unavaila / ble"). The header broke when the
+  status was long ("away, looking at ..."): the buttons squeezed to a
+  letter's width and grew tall, the covers pushed down to a strip. The
+  owner: what is Speed doing on the library? (a probe's leftover). The
+  log: BookManager not answering /info in 3 s at 234.6 and 290.6, back
+  at 267.6 - THE OWNER CLOSED BOOKMANAGER ON PURPOSE (18:27): the faint
+  covers, "Unavailable" and the reconnection were the test, as meant.
+
+## Zip 34 (on top of zip 33): the library's header and sizes for 960 x 540
+NO PACKAGE CHANGE. Files: src/App.tsx, src/Version.ts (34), CLAUDE.md.
+- The library's Speed button gone (Speed is in the page's menu; the
+  library's menu will have it, as the Apple TV's).
+- The header: the status one line, cut to fit (flex 1), the buttons never
+  shrunk; centred in the row.
+- Sized for 960 x 540: 6 covers a row, 16 between (a cover ~120 x 180);
+  the title one line 13, the author 11, the plain cover's title and
+  "Unavailable" / "Cannot be read here" 13; thinner frame.
+- TO SEE: the header with BookManager away and back; the covers' row
+  and a half on the screen; the text readable from the sofa. "screen:"
+  in the log should say 960 x 540.
+
+- 18:35 ZIP 34's RUN (the owner's screenshot): "Much nicer" - the
+  header holds with BookManager away, a row and a half of covers.
+  Stored covers by /slice; DEFLATED COVERS BY data: SHOWN TOO (The Dark
+  Forest 91 KB 554 ms, The Three-Body Problem 385 KB 1269 ms, PROJECT
+  HAIL MARY 619 KB 4807 ms - inflate in JS, every run: covers kept on
+  the stick would end it, later). One book's cover is a "Microsoft Word
+  2000" picture - the wrong image found (which book: asked).
+- 18:35 - 18:42 the owner: "Where's public?" - not in ReaderVega yet.
+  Its reading works by HTTPS ranges (zip 02); ITS SOUND needs a /slice -
+  the proposal (Epubunum's notes/OtherPlatforms.md 6a): A CLOUDFLARE
+  WORKER beside the bucket answering /slice as BookManager does - no
+  native code. Costs (Cloudflare's pages, read 18:37 - 18:41): Workers
+  Free = 100,000 requests a day, 10 ms CPU each, no bill (past the
+  limit it stops answering until the next day); Workers Paid = $5 a
+  month minimum, 10 M requests included, $0.30 / M after; R2 free 10 M
+  Class B a month, $0.36 / M after, egress free through Workers. Spend
+  limits (beta, 2026-11-13) cap Workers only, not R2 (R2: budget
+  alerts, email only). The owner: "OK" - Public's list and reading now
+  (zip 35), the Worker next (an EpubUnum zip: web/, the owner deploys
+  it), then Public's sound here. Free plan to start; a budget alert for
+  R2; later the Worker as the Public library's only way in (the bucket's
+  public access off) so a Worker cap caps R2 too - the Apple TV and the
+  Delphi reader would then need the new address.
+
+## Zip 35 (on top of zip 34): Select Library - Public's books, read by HTTPS ranges
+NO PACKAGE CHANGE. Files: src/Libraries.ts (new), src/App.tsx,
+src/Covers.ts, src/Book.ts, src/Settings.ts, src/Version.ts (35),
+README.md, CLAUDE.md.
+- Libraries.ts (ReaderTVOS's Libraries + StreamLibrary's web part +
+  RemoteFile's ranges): LIBRARIES = BookManager, Public
+  (https://public.libunum.com/library.json), the Apple TV's words.
+  WebLibraries: a list asked for only while its library is shown, again
+  every minute until it answers (10 s timer, 60 s apart); kept in
+  AsyncStorage "webLists" (faint until it answers this run); a book's
+  address beside the list (or its own https one - http ones left out);
+  a book without a size asked "Range: bytes=0-0" once (the size kept
+  with the list). readRange: GET + Range, 206 (or 200 from 0).
+- Select Library (a button at the top of the library): a panel, a row
+  a library ("(shown)" on the one shown), the focused row's description
+  under them; OK chooses (kept: AsyncStorage "library"), Back closes. A
+  press within 0.6 s of it opening is not taken (the OK that opened it
+  - zip 23's release). BookManager chosen with no address typed: the
+  address panel.
+- THE START: the library kept; none - BookManager when an address was
+  typed, else PUBLIC (a new install shows Public's books at once, no
+  address asked). Public shown: no address panel at the start.
+- The library: the books of the library shown (BookManager's while
+  paired; Public's list); the status "Public - N books" / "asking for
+  its books..." / "not reached (why)"; the address and Pair buttons
+  only with BookManager shown. A web book opens by its ranges.
+- Covers.ts: a book with no /slice (web): a STORED cover read where it
+  lies and shown as data: (a deflated one as before).
+- Book.ts: no /slice address for a chapter's audio = "no sound from
+  this library on this TV yet" ("sound: ... cannot be played - ..." in
+  the log at Play; the page stays paused).
+- Covers and places are kept by key: BookManager's path (as zip 33), a
+  web book's address. A book's PLACE is by its identity (dc:identifier
+  | title) - the same book in both libraries shares its place.
+- Simulated here (a stand-in server: list, ranges, a book without a
+  size, a copy-protected one, an http address): the list, the sizes
+  asked once, the covers' bytes right; a second run 3 calls (the list,
+  two covers).
+- TO SEE: Select Library both ways; Public's list and its covers (the
+  log: "library: Public's list - N book(s) in N ms", the covers'
+  lines); a Public book opened - its text, its place; Play = no sound
+  (the log's line); BookManager chosen again - its books back.
+
+- 18:59 - 19:09 THE COVER CACHE (the owner): none yet - only "bookMeta";
+  deflated and Public covers read every run. The owner: "dont base64
+  encode images - extremly wasteful" (zips 33 - 35's data: covers do).
+  Amazon's expo-file-system for RN 0.83 is ~3.0.0 = upstream 15.8.0, THE
+  LEGACY API: bytes made in JS can only be written as base64 text - but
+  downloadAsync writes an address's body to a file NATIVELY (http or
+  https, headers allowed): stored covers from BookManager's /slice and
+  from Public's book with a Range header, never through JS. DEFLATED
+  covers cannot avoid base64 in the reader: to be fixed at the source -
+  BookManager's /slice inflating a deflated entry when asked
+  ("&inflate=1", an EpubUnum zip + notes/Link-protocol.md) and
+  EpubBuilder storing pictures (JPEG / PNG gain nothing from deflate).
+  Agreed ("ok", 19:09): a probe first (zip 36).
+- 19:02 the "Microsoft Word 2000" cover = THE SWORD OF SHANNARA (stored,
+  by /slice) - which rule found it to be logged (cover-image / meta
+  cover / by name): with the cache zip.
+
+## Zip 36 (on top of zip 35): PROBE - files on the stick (expo-file-system)
+PACKAGE CHANGE: package.json gets @amazon-devices/expo-file-system
+(~3.0.0 for RN 0.83) and expo (~50.0.0) - Amazon's page asks for both.
+manifest.toml: none (Amazon's page names none). Files:
+src/ProbeFiles.ts (new), src/App.tsx, src/Version.ts (36), CLAUDE.md.
+The commands (as zip 02's w3cmedia), in the repository's folder:
+
+    vega project install @amazon-devices/expo-file-system
+    npm install
+
+and, if package.json then has no "expo": `npm install expo@~50.0.0`.
+- At the start ("probe:" lines): cacheDirectory and documentDirectory;
+  getFreeDiskStorageAsync (THE 1 GiB RULE needs it) and
+  getTotalDiskCapacityAsync (Amazon: always 0); the cache's probe/
+  folder emptied and made (deleteAsync, makeDirectoryAsync,
+  getInfoAsync).
+- BookManager shown, paired and answering: the first book with a STORED
+  cover - downloadAsync(its /slice address -> probe/slice.jpg): the
+  answer's status, the file's size against the cover's ("RIGHT" /
+  "WRONG SIZE"), the time.
+- Public shown, its list answered: the first book with a stored cover -
+  downloadAsync(the book's address, Range: bytes=<the cover's> ->
+  probe/range.jpg): 206 and the cover's size = the Range header taken;
+  the book's whole size = ignored (the file deleted).
+- Each file downloaded is shown small (24 x 36) at the right of the
+  library's status, in BOTH address forms - "file://<path>" and the
+  bare path: "probe: the Image shows ..." / "does NOT show ... - why".
+- Nothing else changes (covers still by /slice and data:).
+- TO SEE (THE LOG of: a start with BookManager shown; Select Library >
+  Public; back): every "probe:" line; the small pictures. Then the
+  cache is written to what works - or the plan changes.
+
+- 19:15 the owner: `npm install "@amazon-devices/expo-file-system@~3.0.0"
+  "expo@~50.0.0"` (vega project install had not put it in node_modules -
+  the build failed "Unable to resolve module"): 312 packages added
+  (expo 50's tools - deprecation and audit warnings: build-time only,
+  NOT `npm audit fix --force`).
+- 19:18 ZIP 36'S RUN (0.0.36, the log):
+  - cacheDirectory "/cache/", documentDirectory "/data/".
+  - getFreeDiskStorageAsync WORKS: 2782748672 bytes (2.59 GiB) - the
+    1 GiB rule can be kept on Vega. Total 0 (as Amazon says).
+  - makeDirectoryAsync("/cache/probe/", intermediates) threw - Vega's
+    "[ExponentFileSystem] directory creation failed, message: Success";
+    our log said "[object Object]" (errorText did not read a native
+    error object). The downloads into it worked all the same.
+  - downloadAsync = "native streaming download via libcurl":
+    BookManager's /slice -> HTTP 200 in 463 ms; PUBLIC WITH A RANGE
+    HEADER -> HTTP 206 "bytes 353-63246/91894940" = exactly the cover
+    (62,894 bytes), not the 92 MB book, in 931 ms.
+  - getInfoAsync gave NO size ("undefined") - the probe took it as the
+    wrong size, deleted both files and showed nothing: the Image test
+    did not run (the probe's own fault).
+
+## Zip 37 (on top of zip 36): the file probe again
+NO PACKAGE CHANGE. Files: src/ProbeFiles.ts, src/Log.ts, src/Version.ts
+(37), CLAUDE.md.
+- getInfoAsync(path, {size: true}) and its whole answer logged; a file
+  downloaded (2xx) is shown whatever the size says ("SIZE NOT KNOWN" /
+  "N bytes, RIGHT" / "WRONG").
+- The probe's folder: deleteAsync, getInfoAsync logged; makeDirectoryAsync
+  without the trailing "/" (its answer logged); getInfoAsync again.
+- Log.errorText: a native error object's message (and code), else its
+  JSON - no more "[object Object]".
+- TO SEE (the same run as 36's: BookManager, Select Library > Public,
+  back): "probe: the Image shows / does NOT show" for "file://" and the
+  bare path, both downloads; the getInfoAsync answers; the folder lines.
+
+- 19:21 ZIP 37'S RUN (0.0.37, the log) - THE FILE PROBE ANSWERED:
+  - AN IMAGE SHOWS "file:///cache/probe/slice.jpg" and ".../range.jpg";
+    the BARE PATH is refused ("URL rejected: No host part in the URL").
+  - getInfoAsync's size is a STRING ("size":"702882") - exactly right for
+    both files (the slice 702,882, the range 62,894); zip 37 read only a
+    number ("SIZE NOT KNOWN").
+  - deleteAsync on a FOLDER fails ("resource is not a regular file!"):
+    files only. (Zip 36's makeDirectoryAsync "Success" throw: the folder
+    was there all the same.)
+  - The Range download from Public: 206, the cover's bytes, 964 ms.
+
+## Zip 38 (on top of zip 37): covers kept as files
+NO PACKAGE CHANGE (expo-file-system from zip 36). Files: src/Files.ts
+(new), src/Covers.ts, src/Epub.ts, src/App.tsx, src/Version.ts (38),
+README.md, CLAUDE.md. src/ProbeFiles.ts IS GONE - delete it.
+- Files.ts: the stick's files as the probe found them - fileUri
+  ("file://" + path), fileSize (the string size read), ensureFolder
+  (getInfoAsync decides, not makeDirectoryAsync's throw), freeBytes /
+  roomFor (KEEP_FREE = 1 GiB always left - checked before every write),
+  downloadTo (native; a wrong size deleted), writeBase64To, removeFile,
+  emptyFolder (files only - Vega deletes no folders).
+- Covers.ts: every cover KEPT in /cache/covers/<hash>.<ext> (the hash of
+  the book's key and size - never a name from inside the book; a book
+  made again gets a new file) and shown by "file://":
+  - kept already (the right size): shown at once - NO REQUEST AT ALL;
+  - STORED: downloaded natively - BookManager's /slice, Public's book
+    with a Range header - the bytes never in JavaScript;
+  - DEFLATED: read, inflated, written ONCE (base64 only for that write -
+    the legacy API's only way to write bytes; never kept as text);
+  - not kept (no room with 1 GiB left, a failed write): as before -
+    /slice for BookManager's stored, data: for deflated, nothing for a
+    web book's stored.
+  The log: "cover: <file> - kept" / "stored - downloaded and kept (N KB)"
+  / "deflated - inflated and kept (N KB)" / "NOT kept, ..."; the first
+  picture shown "by file://".
+- Each book's package is read again once (meta without coverHow): the
+  log then names the cover's path in the book and WHICH RULE found it -
+  "(cover-image)", "(meta cover)" or "(by name)": THE SWORD OF SHANNARA's
+  Word 2000 picture answered.
+- Epub.ts: EpubPackage.coverHow. App.tsx: the probe gone; downloadFor
+  (BookManager's /slice, no headers; a web book's address + Range).
+- The probe's files deleted at the start (/cache/probe/ left empty).
+- Simulated here (a stand-in file system as the probe found it - string
+  sizes, the "Success" throw, no folder deletes): stored and deflated,
+  BookManager and web - the right bytes in every file; a second run
+  NO downloads; 1 GiB + 5 KB free: nothing written, /slice shown.
+- TO SEE: the first run - the covers' lines, the time to the last cover
+  (Project Hail Mary's ~5 s once more, then never); A SECOND RUN - every
+  cover "kept", the library full at once; Public the same; Sword of
+  Shannara's rule.
+
+- 19:26 ZIP 38'S RUN (0.0.38, the log):
+  - STORED covers downloaded natively and kept (Prelude 686 KB 319 ms,
+    Death's End, Sword of Shannara, A Christmas Carol by Range), shown
+    "by file://".
+  - DEFLATED covers NOT kept: writeAsStringAsync(encoding "base64")
+    WROTE THE TEXT BASE64-ENCODED AGAIN (Foundation: 226,819 bytes
+    expected, 403,241 written = 4/3 of the base64 text) - Vega's legacy
+    API cannot write bytes made in JavaScript. Every such file deleted
+    by the size check; shown as data: as before.
+  - Some books read TWICE (Second Foundation, Foundation's Edge,
+    Foundation and Earth, The Dark Forest, Prelude): the book being
+    read was queued again by the next want() (the link's state every
+    2 s).
+  - THE SWORD OF SHANNARA: "OEBPS/images/image00001.jpg (cover-image)" -
+    THE BOOK ITSELF marks the Word 2000 picture as its cover (EPUB 3's
+    rule followed): the book (or EpubBuilder's copy) to be mended, not
+    the reader. The other rules seen: most books "meta cover", Project
+    Hail Mary / Christmas Carol / Scandal "cover-image".
+
+## Zip 39 (on top of zip 38): deflated covers by data: again; no book read twice
+NO PACKAGE CHANGE. Files: src/Covers.ts, src/Files.ts, src/Version.ts
+(39), CLAUDE.md.
+- A deflated cover: read, inflated, shown as data: each run (no write
+  tried - Files.writeBase64To gone). Until its source inflates it:
+  BOOKMANAGER'S /slice "&inflate=1" (an EpubUnum zip - uLink +
+  notes/Link-protocol.md) - then it downloads and is kept as a stored
+  one; Public's deflated covers (A Scandal in Bohemia) by the Worker the
+  same way, or EpubBuilder storing pictures.
+- CoverStore.reading: the book being read is not queued again.
+- TO SEE: a run - each cover read once; stored ones "kept"; deflated
+  ones "data:".
+
+- 19:28 THE OWNER: "The plan is for BookManager to correct covers" -
+  BookManager will rewrite a book's cover as Prelude to Foundation's is
+  (OEBPS/epubunum-cover.jpg, STORED, marked cover-image): then the stick
+  downloads and keeps it natively, nothing more needed here. NO
+  "/slice ... &inflate=1" (dropped). A corrected book has a new size: its
+  package read again, its cover kept under a new name (the hash takes
+  the size). Public's A Scandal in Bohemia (deflated, in the bucket):
+  when the Public books are next made, their covers stored.
+- 19:29 ZIP 39'S RUN (the log): each cover read ONCE; stored ones "kept"
+  (Prelude 5 ms, Death's End 93, Sword of Shannara 16, A Christmas Carol
+  1); deflated ones data:; switching libraries read nothing again.
+
+## Zip 40 (on top of zip 39): the library's order - Recent
+NO PACKAGE CHANGE. Files: src/Book.ts, src/App.tsx, src/Version.ts (40),
+CLAUDE.md.
+- As the Apple TV's Recent (its default): the books opened here last
+  first, the others after by title (numbers in titles in their order).
+  By the book's IDENTITY (dc:identifier | title - Book.identityOf, now
+  exported), so a book opened from either library counts.
+- Book: AsyncStorage "opened" (identity -> ms), written at each open
+  once the identity is known; loadOpened at the start; openedAt(id).
+- A book whose package is not read yet (no title known) or cannot be
+  read counts as never opened.
+- The other orders (Title, Author) come with the library's menu.
+- TO SEE: open a book, Back - it is first and focused; another, Back -
+  that one first; a restart keeps the order.
+
+- 19:36 the owner: "ok, next".
+
+## Zip 41 (on top of zip 40): the library's menu
+NO PACKAGE CHANGE. Files: src/LibraryMenu.tsx (new), src/App.tsx,
+src/Settings.ts, src/Version.ts (41), CLAUDE.md.
+- As ReaderTVOS's LibraryMenu: OK HELD 0.5 s on a cover = that book's
+  menu - its title ("... - unavailable" when it cannot be opened now),
+  Open book (only when it can be), Select Library. THE REMOTE'S MENU KEY
+  (or the new Menu button at the top) = the library's own: Library
+  order (Recent / Title / Author - kept, AsyncStorage "librarySort"),
+  Text size (pt, the page's), Speed, Autoplay, Book storage (the free
+  space - Files.freeBytes), About ("epubunum 0.0.41"), Select Library.
+  No faded rows: a row that can do nothing is left out.
+- The menu is a panel of focusable rows (as Select Library - the covers
+  are not drawn under it, so they cannot take a press): Up / Down move,
+  Left / Right change a value, OK chooses (on a value: the next one),
+  Back, Menu or Play/Pause closes. Closing a book's menu gives the focus
+  back to its cover.
+- The hold: OK's press starts a 0.5 s timer (the focused cover kept);
+  still down when it fires = the menu; OK let go before = an ordinary
+  press (the book opens as before). OK's release after the hold is not
+  a choice in the menu (let pass 0.3 s after the release); a press
+  within 0.6 s of the menu opening is not taken either (the Menu
+  button's release - zip 23's lesson).
+- Library order: Title (numbers in order), Author (then title; a book
+  with no author known after the others), Recent (zip 40).
+- TO SEE: OK held on a cover - its menu, Open book opens it; OK held on
+  a faint cover (BookManager away) - "unavailable", Select Library only;
+  the Menu key - the library's menu, each row's Left / Right; the order
+  changing the grid at once; Back - the focus on the cover it was on;
+  a short OK still opens a book. Whether the Menu key arrives as
+  "menu" in the library (it does on the page - zip 22).
+
+- 19:41 - 19:43 ZIP 41'S RUN (0.0.41, the log): THE MENU KEY ARRIVES IN
+  THE LIBRARY (XF86MenuKB -> "menu": "library: its menu"); the order
+  Title -> Author -> Recent changed the grid; OK HELD on Prelude to
+  Foundation -> "the menu of ..." and "OK's release after the hold -
+  not a choice" (the guard worked). Menu pressed again and again: open /
+  close each press. While OK is held Vega logs "Client returned invalid
+  evtId=17 ... mixing async and sync handler" (the held key's repeats) -
+  harmless.
+- 19:44 THE OWNER: "Text size + speed only belong in book menu (autoplay
+  is a good idea though - that wants to be added to the rest)" - the
+  Autoplay row in the library's menu is OWED TO THE OTHER READERS (the
+  Apple TV's LibraryMenu, the Delphi reader's library menu): listed
+  under Owed to Epubunum.
+
+## Zip 42 (on top of zip 41): Text size and Speed out of the library's menu
+NO PACKAGE CHANGE. Files: src/LibraryMenu.tsx, src/App.tsx,
+src/Version.ts (42), CLAUDE.md.
+- The library's own menu: Library order, Autoplay, Book storage, About,
+  Select Library. Text size and Speed: the book's menu only.
+- TO SEE: the Menu key's rows.
+
+Last number used: 42

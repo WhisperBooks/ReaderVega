@@ -18,10 +18,15 @@ way: see Epubunum's `notes/Link-protocol.md`.
 
 Started 2026-11-30, made from Amazon's helloWorld template (Vega SDK 2.0,
 React Native 0.83). Today: BookManager by a typed address, pairing, its
-books listed, and a book opened on its page - streamed (nothing is kept
-on the stick), read aloud with the words lit. Not yet: the Public
-library, places kept, menus and settings. `CLAUDE.md` has the plan and
-where it stands.
+books shown as covers with their titles and authors, and a book opened
+on its page at its kept place - streamed (nothing is kept on the stick
+but the places, the titles and the settings), read aloud with the words
+lit; the page's menu (contents, speed, text size, autoplay); Select
+Library - BookManager or Public (its books read over HTTPS; their sound
+not yet); the covers kept on the stick (never leaving it less than 1 GiB
+free). The library's menu (OK held on a cover; the Menu key) and its order
+(Recent, Title, Author). Not yet: Public's sound. `CLAUDE.md` has the
+plan and where it stands.
 
 To stop the app fully (Back never leaves it): `vega device terminate-app
 --appName com.epubunum.reader.main` from the Mac, or `vlcm terminate-app

@@ -51,6 +51,10 @@ export interface EpubPackage {
   navPath: string;
   /** EPUB 2's NCX's path ('' = none). */
   ncxPath: string;
+  /** The cover picture's path ('' = none found). */
+  coverPath: string;
+  /** Which rule found it: "cover-image", "meta cover", "by name" ('' = none). */
+  coverHow: string;
 }
 
 /** One entry of a book's contents. */
@@ -339,9 +343,12 @@ export async function readPackage(zip: EpubArchive): Promise<EpubPackage> {
     chapters: [],
     navPath: '',
     ncxPath: '',
+    coverPath: '',
+    coverHow: '',
   };
   const spine: string[] = [];
   let tocId = '';
+  let coverId = '';
   let uniqueId = '';
   let reading = '';
   let text = '';
@@ -378,6 +385,12 @@ export async function readPackage(zip: EpubArchive): Promise<EpubPackage> {
               properties: attrs.properties || '',
               mediaOverlay: attrs['media-overlay'] || '',
             });
+          }
+          break;
+        case 'meta':
+          // EPUB 2's cover: <meta name="cover" content="<the item's id>"/>
+          if (attrs.name === 'cover' && attrs.content) {
+            coverId = attrs.content;
           }
           break;
         case 'spine':
@@ -417,6 +430,9 @@ export async function readPackage(zip: EpubArchive): Promise<EpubPackage> {
       pkg.ncxPath = item.path;
     }
   }
+  const cover = findCover(pkg.items, coverId);
+  pkg.coverPath = cover.path;
+  pkg.coverHow = cover.how;
   const ncx = pkg.items.get(tocId);
   if (ncx) {
     pkg.ncxPath = ncx.path;
@@ -429,6 +445,32 @@ export async function readPackage(zip: EpubArchive): Promise<EpubPackage> {
     }
   }
   return pkg;
+}
+
+/**
+ * The cover picture, as ReaderTVOS's EpubPackage.findCover: the item marked
+ * cover-image (EPUB 3), else the one the meta "cover" names (EPUB 2), else
+ * a picture whose id or path says cover.
+ * @param items the manifest.
+ * @param coverId the meta "cover"'s content ('' = none).
+ * @returns its path and which rule found it ('' and '' = none).
+ */
+function findCover(items: Map<string, EpubItem>, coverId: string): {path: string; how: string} {
+  const all = Array.from(items.values());
+  const marked = all.find((item) => item.properties.split(/\s+/).includes('cover-image'));
+  if (marked) {
+    return {path: marked.path, how: 'cover-image'};
+  }
+  const named = coverId ? items.get(coverId) : undefined;
+  if (named && named.mediaType.startsWith('image/')) {
+    return {path: named.path, how: 'meta cover'};
+  }
+  const picture = all.find(
+    (item) =>
+      item.mediaType.startsWith('image/') &&
+      (item.id.toLowerCase().includes('cover') || item.path.toLowerCase().includes('cover')),
+  );
+  return picture ? {path: picture.path, how: 'by name'} : {path: '', how: ''};
 }
 
 /** Elements that make a block of their own. */

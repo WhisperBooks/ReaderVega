@@ -52,5 +52,17 @@ export function errorText(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
   }
+  // a native module's error object (zip 36: "[object Object]"): its message and code, or all of it
+  if (error && typeof error === 'object') {
+    const e = error as {message?: unknown; code?: unknown};
+    if (e.message) {
+      return String(e.message) + (e.code ? ` (${String(e.code)})` : '');
+    }
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return Object.prototype.toString.call(error);
+    }
+  }
   return String(error);
 }

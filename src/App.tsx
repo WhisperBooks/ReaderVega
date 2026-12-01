@@ -1,28 +1,57 @@
 // ReaderVega - epubunum's reader for Vega Fire TV.
 
 import React, {useEffect, useRef, useState} from 'react';
-import {BackHandler, FlatList, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
+import {
+  BackHandler,
+  FlatList,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import {useTVEventHandler} from '@amazon-devices/react-native-kepler';
 import {VERSION_TEXT} from './Version';
 import {errorText, log, onLog} from './Log';
-import {askPair, confirmPair, keepToken, LinkBook, readBook, readerId, sliceUrl} from './Link';
+import {askPair, confirmPair, keepToken, readBook, readerId, sliceUrl} from './Link';
 import {LinkState, LinkWatcher} from './LinkWatcher';
 import {Sound} from './Sound';
-import {Book, BookState} from './Book';
+import {Book, BookState, identityOf} from './Book';
 import {Page} from './Page';
 import {
   cleanHost,
   keepAutoplay,
   keepManagerHost,
   keepSpeed,
+  keepLibrary,
+  keepLibrarySort,
   keepTextSize,
   keptAutoplay,
+  keptLibrary,
+  keptLibrarySort,
   keptSpeed,
   keptTextSize,
   managerHost,
 } from './Settings';
 import {MENU_CLOSED, MENU_ROWS, MenuState, PageMenu, SPEEDS, TEXT_SIZES} from './PageMenu';
+import {
+  LIB_MENU_CLOSED,
+  LibMenuState,
+  LibRow,
+  LIBRARY_ROWS,
+  LIBRARY_SORTS,
+  LibraryMenu,
+  LibrarySort,
+  libRowStepped,
+  SORT_NAMES,
+} from './LibraryMenu';
+import {freeBytes} from './Files';
 import {Storage} from './Storage';
+import {CoverState, CoverStore} from './Covers';
+import {BOOKMANAGER_ID, LIBRARIES, libraryInfo, PUBLIC_ID, WebLibraries, webReadAt, WebState} from './Libraries';
+import {ReadAt} from './Zip';
 
 /** Log lines shown at the foot of the screen. */
 const LOG_SHOWN = 8;
@@ -37,6 +66,9 @@ const PLAY_KEY_WAIT_MS = 400;
 /** The page takes a new text size once Left / Right have rested this long, ms. */
 const PAGE_SIZE_WAIT_MS = 600;
 
+/** OK held this long on a cover opens that book's menu (the Apple TV's 0.5 s), ms. */
+const HOLD_MS = 500;
+
 /** OK is not taken on the page this soon after it opened (the press that chose the book), ms. */
 const SELECT_GRACE_MS = 600;
 
@@ -46,9 +78,41 @@ const watcher = new LinkWatcher();
 const sound = new Sound();
 /** The open book, for the app's life. */
 const book = new Book(sound);
+/** The library's covers and titles, for the app's life. */
+const covers = new CoverStore();
+/** The web libraries' lists, for the app's life. */
+const web = new WebLibraries();
+
+/** A book in the library shown, whichever library it is from. */
+interface LibraryItem {
+  /** Its key: BookManager's path, or a web book's address (the covers' key too). */
+  key: string;
+  /** Its file name. */
+  name: string;
+  /** Its size. */
+  size: number;
+  /** It can be read now (its BookManager answers, its web list has answered). */
+  available: boolean;
+  /** Reads its bytes. */
+  readAt: ReadAt;
+  /** A /slice address of part of it ('' = none: a web book). */
+  sliceFor: (offset: number, length: number, type: string) => string;
+  /** Where part of it is downloaded from to a file (the covers): /slice, or its address with a Range. */
+  downloadFor: (offset: number, length: number, type: string) => {url: string; headers: Record<string, string>};
+}
+
+/**
+ * Covers a row in the library (the Apple TV's five, one more: the stick's screen keeps a log at the
+ * foot). The stick lays out on 960 x 540 (zip 33's screenshot): a cover ~120 x 180.
+ */
+const COVER_COLUMNS = 6;
+/** The space between covers, px. */
+const COVER_GAP = 16;
+/** The ways a cover was shown that have been logged once (slice, data). */
+const coverShownLogged = new Set<string>();
 
 /** What fills the screen. */
-type Mode = 'library' | 'address' | 'code' | 'book';
+type Mode = 'library' | 'address' | 'code' | 'book' | 'chooser' | 'libmenu';
 
 /** A focusable button. */
 interface ButtonProps {
@@ -58,19 +122,26 @@ interface ButtonProps {
   onPress: () => void;
   /** It takes the focus first. */
   first?: boolean;
+  /** Told when it takes the focus. */
+  onFocused?: () => void;
 }
 
 /**
  * A focusable button: a yellow frame when focused.
- * @param props text, action, first focus.
+ * @param props text, action, first focus, told of the focus.
  * @returns the button.
  */
-const Button = ({label, onPress, first}: ButtonProps) => {
+const Button = ({label, onPress, first, onFocused}: ButtonProps) => {
   const [focused, setFocused] = useState(false);
   return (
     <Pressable
       hasTVPreferredFocus={first}
-      onFocus={() => setFocused(true)}
+      onFocus={() => {
+        setFocused(true);
+        if (onFocused) {
+          onFocused();
+        }
+      }}
       onBlur={() => setFocused(false)}
       onPress={onPress}
       style={[styles.button, focused && styles.focused]}>
@@ -79,36 +150,95 @@ const Button = ({label, onPress, first}: ButtonProps) => {
   );
 };
 
-/** A row of the library. */
-interface BookRowProps {
-  /** The book. */
-  book: LinkBook;
-  /** It is the one playing. */
+/** One book in the library. */
+interface CoverTileProps {
+  /** The title shown (dc:title, else the file name). */
+  title: string;
+  /** dc:creator ('' = none known). */
+  author: string;
+  /** Its cover picture's uri ('' = none yet: the title on a plain cover). */
+  uri: string;
+  /** Its BookManager answers. */
+  available: boolean;
+  /** Why it cannot be read ('' = it can). */
+  problem: string;
+  /** It is the book opened last. */
   current: boolean;
-  /** Chosen. */
-  onPress: () => void;
   /** It takes the focus first. */
   first: boolean;
+  /** The cover's width, px (its height 3 : 2 of it). */
+  width: number;
+  /** Chosen. */
+  onPress: () => void;
+  /** Told when it takes the focus. */
+  onFocused: () => void;
 }
 
 /**
- * One book in the library list: its file name without ".epub", its size.
- * @param props the book, playing or not, the action, first focus.
- * @returns the row.
+ * One book in the library, as ReaderTVOS's LibraryCover: its cover picture
+ * (the book's own, once read), else its title on a plain cover; faint with
+ * "Unavailable" while BookManager is away; "Cannot be read here" when the
+ * book says so. The title and author under it; a yellow frame when focused.
+ * @param props the book as shown, the action, first focus, the width.
+ * @returns the tile.
  */
-const BookRow = ({book, current, onPress, first}: BookRowProps) => {
+const CoverTile = ({title, author, uri, available, problem, current, first, width, onPress, onFocused}: CoverTileProps) => {
   const [focused, setFocused] = useState(false);
+  const [failed, setFailed] = useState('');
+  const height = Math.round(width * 1.5);
+  const kind = uri.startsWith('data:') ? 'data:' : uri.startsWith('file:') ? 'file://' : '/slice';
+  const picture = uri && failed !== uri;
   return (
     <Pressable
       hasTVPreferredFocus={first}
-      onFocus={() => setFocused(true)}
+      onFocus={() => {
+        setFocused(true);
+        onFocused();
+      }}
       onBlur={() => setFocused(false)}
       onPress={onPress}
-      style={[styles.row, focused && styles.focused]}>
-      <Text style={[styles.rowText, current && styles.current]} numberOfLines={1}>
-        {book.name.replace(/\.epub$/i, '')}
+      style={[styles.tile, {width: width + 10}, focused && styles.focused]}>
+      <View style={[styles.cover, {width, height}, !available && styles.faint]}>
+        {picture ? (
+          <Image
+            source={{uri}}
+            style={{width, height}}
+            resizeMode="cover"
+            onLoad={() => {
+              if (!coverShownLogged.has(kind)) {
+                coverShownLogged.add(kind);
+                log(`cover: the first picture by ${kind} shown ("${title}")`);
+              }
+            }}
+            onError={(e: any) => {
+              setFailed(uri);
+              const why = e && e.nativeEvent && e.nativeEvent.error ? String(e.nativeEvent.error) : 'no reason given';
+              log(`cover: "${title}" by ${kind} NOT shown - ${why}`);
+            }}
+          />
+        ) : (
+          <Text style={styles.coverTitle} numberOfLines={6}>
+            {title}
+          </Text>
+        )}
+        {problem ? (
+          <View style={styles.coverOver}>
+            <Text style={styles.coverOverText}>Cannot be read here</Text>
+          </View>
+        ) : !available ? (
+          <View style={styles.coverOver}>
+            <Text style={styles.coverOverText}>Unavailable</Text>
+          </View>
+        ) : null}
+      </View>
+      <Text style={[styles.tileTitle, current && styles.current]} numberOfLines={1}>
+        {title}
       </Text>
-      <Text style={styles.rowSize}>{(book.size / 1048576).toFixed(0)} MB</Text>
+      {author ? (
+        <Text style={styles.tileAuthor} numberOfLines={1}>
+          {author}
+        </Text>
+      ) : null}
     </Pressable>
   );
 };
@@ -122,12 +252,36 @@ export const App = () => {
   const [mode, setMode] = useState<Mode>('library');
   const [link, setLink] = useState<LinkState>(watcher.current);
   const [bk, setBk] = useState<BookState>(book.current);
+  const [cv, setCv] = useState<CoverState>(covers.current);
+  const [webState, setWebState] = useState<Record<string, WebState>>(web.current);
+  // the library shown ('' until the start has read the kept choice)
+  const [shown, setShown] = useState('');
+  // the library shown, for the key handler (it may hold an older render's values)
+  const shownRef = useRef('');
+  shownRef.current = shown;
+  // the cover the focus goes back to after its menu closed ('' = the book opened last's)
+  const [returnKey, setReturnKey] = useState('');
+  // the library's menu, its focused row, the order, the free space shown in it
+  const [libMenu, setLibMenu] = useState<LibMenuState>(LIB_MENU_CLOSED);
+  const libMenuRef = useRef<LibMenuState>(LIB_MENU_CLOSED);
+  const libRowRef = useRef<LibRow>('sort');
+  const [librarySort, setLibrarySort] = useState<LibrarySort>('recent');
+  const [free, setFree] = useState(-1);
+  // the cover with the focus (OK held opens its menu); OK down's timer; the menu opened by a hold
+  // (OK's release is not a choice in it)
+  const focusedKey = useRef('');
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openedByHold = useRef(false);
+  // Select Library's row with the focus (its description shown)
+  const [chooserRow, setChooserRow] = useState(0);
+  const {width: screenWidth, height: screenHeight} = useWindowDimensions();
   const [soundStarted, setSoundStarted] = useState(false);
   const [rate, setRate] = useState(1);
   const [textSize, setTextSize] = useState(1);
   const [menu, setMenu] = useState<MenuState>(MENU_CLOSED);
   const menuRef = useRef<MenuState>(MENU_CLOSED);
   const textSizeRef = useRef(1);
+  const librarySortRef = useRef<LibrarySort>('recent');
   const [autoplay, setAutoplay] = useState(true);
   // the size the page is drawn at: follows textSize once Left / Right rest
   // for PAGE_SIZE_WAIT_MS (a new size draws every word again - zip 28)
@@ -140,7 +294,7 @@ export const App = () => {
   const [typed, setTyped] = useState('');
   const [digits, setDigits] = useState<number[]>([0, 0, 0, 0, 0, 0]);
   const [digitAt, setDigitAt] = useState(0);
-  const [lastPath, setLastPath] = useState('');
+  const [lastKey, setLastKey] = useState('');
 
   // what the key handler reads (a handler sees refs, not stale state)
   const modeRef = useRef<Mode>('library');
@@ -152,6 +306,8 @@ export const App = () => {
   // a press on the library's rows this soon after it came back is the OK
   // that left the book (its release presses the focused row) - zip 23
   const librarySince = useRef(0);
+  // Select Library's rows: a press this soon after it opened is the OK that opened it
+  const chooserSince = useRef(0);
   const keysDown = useRef(new Set<string>());
 
   /**
@@ -162,6 +318,9 @@ export const App = () => {
     if (m === 'library' && modeRef.current !== 'library') {
       librarySince.current = Date.now();
     }
+    if (m === 'chooser' && modeRef.current !== 'chooser') {
+      chooserSince.current = Date.now();
+    }
     modeRef.current = m;
     setMode(m);
   };
@@ -169,6 +328,25 @@ export const App = () => {
   useEffect(() => onLog((l) => setLines(l.slice(-LOG_SHOWN))), []);
   useEffect(() => watcher.listen(setLink), []);
   useEffect(() => book.listen(setBk), []);
+  useEffect(() => covers.listen(setCv), []);
+  useEffect(() => web.listen(setWebState), []);
+  // the covers read for the books of the library shown that can be read now
+  useEffect(() => {
+    covers.want(
+      itemsOf(shown, link, webState)
+        .filter((i) => i.available)
+        .map((i) => ({path: i.key, name: i.name, size: i.size, readAt: i.readAt, downloadFor: i.downloadFor})),
+    );
+  }, [link, webState, shown]);
+  // a web library shown: its list asked for (again every minute until it comes - WebLibraries.look)
+  useEffect(() => {
+    if (!libraryInfo(shown).listUrl) {
+      return;
+    }
+    web.look(shown);
+    const timer = setInterval(() => web.look(shown), 10000);
+    return () => clearInterval(timer);
+  }, [shown]);
   // the voice is heard: the player plays and its time is where it was asked
   // (a state change only when this changes - not at every timeupdate)
   useEffect(
@@ -179,8 +357,17 @@ export const App = () => {
   // the start: the reader id (kept or made - the storage test), the typed address
   useEffect(() => {
     log(`ReaderVega ${VERSION_TEXT}`);
+    log(`screen: ${Math.round(screenWidth)} x ${Math.round(screenHeight)}`);
     (async () => {
       try {
+        await covers.load();
+        await web.load();
+        await book.loadOpened();
+        const sort = await keptLibrarySort();
+        if ((LIBRARY_SORTS as readonly string[]).includes(sort)) {
+          librarySortRef.current = sort as LibrarySort;
+          setLibrarySort(sort as LibrarySort);
+        }
         const had = await Storage.getItem('readerId');
         idRef.current = await readerId();
         log(`storage: reader id ${had ? 'KEPT from before' : 'made new'} (${idRef.current.slice(0, 8)}...)`);
@@ -192,12 +379,21 @@ export const App = () => {
         book.autoplay = await keptAutoplay();
         setAutoplay(book.autoplay);
         const host = await managerHost();
+        // the library shown: as chosen; never chosen - BookManager when one has been typed, else Public
+        let library = await keptLibrary();
+        if (!LIBRARIES.some((l) => l.id === library)) {
+          library = host ? BOOKMANAGER_ID : PUBLIC_ID;
+        }
+        setShown(library);
+        log(`library: ${libraryInfo(library).name} shown`);
         if (host) {
           watcher.start(host);
-        } else {
+        } else if (library === BOOKMANAGER_ID) {
           log('link: no BookManager address yet - type it');
           setTyped('');
           go('address');
+        } else {
+          log('link: no BookManager address yet (Select Library > BookManager to type one)');
         }
       } catch (e) {
         log('start: ' + errorText(e));
@@ -218,6 +414,10 @@ export const App = () => {
         book.close();
         log('book: closed');
       }
+      if (modeRef.current === 'libmenu') {
+        closeLibMenu();
+        return true;
+      }
       if (modeRef.current !== 'library') {
         go('library');
       }
@@ -235,6 +435,19 @@ export const App = () => {
     const type = String(evt.eventType);
     if (evt.eventKeyAction === 1) {
       keysDown.current.delete(type);
+      if (type === 'select') {
+        // OK let go: no hold; after a hold, its release (which may press the
+        // menu's first row) is let pass for a moment, then OK chooses again
+        if (holdTimer.current) {
+          clearTimeout(holdTimer.current);
+          holdTimer.current = null;
+        }
+        if (openedByHold.current) {
+          setTimeout(() => {
+            openedByHold.current = false;
+          }, 300);
+        }
+      }
       return;
     }
     if (evt.eventKeyAction !== 0) {
@@ -260,6 +473,36 @@ export const App = () => {
       digitsRef.current = d;
       setDigits(d);
       setDigitAt(digitAtRef.current);
+      return;
+    }
+    if (modeRef.current === 'library') {
+      if (type === 'select' && !repeat) {
+        // OK held on a cover: that book's menu
+        const key = focusedKey.current;
+        if (holdTimer.current) {
+          clearTimeout(holdTimer.current);
+        }
+        holdTimer.current = setTimeout(() => {
+          holdTimer.current = null;
+          if (modeRef.current === 'library' && key && keysDown.current.has('select')) {
+            openedByHold.current = true;
+            openBookMenu(key);
+          }
+        }, HOLD_MS);
+      } else if (type === 'menu') {
+        openLibraryMenu();
+      }
+      return;
+    }
+    if (modeRef.current === 'libmenu') {
+      if (type === 'left' || type === 'right') {
+        const row = libRowRef.current;
+        if (libRowStepped(row)) {
+          stepLibRow(row, type === 'right' ? 1 : -1);
+        }
+      } else if (type === 'menu' || PLAY_KEYS.includes(type)) {
+        closeLibMenu();
+      }
       return;
     }
     if (modeRef.current !== 'book') {
@@ -292,6 +535,245 @@ export const App = () => {
       book.go(-1);
     }
   });
+
+  /**
+   * The books of a library as the library shows them: BookManager's (while
+   * paired - faint while it is away), or a web library's list (faint until
+   * it answers this run; a book of no known size cannot be read).
+   * @param id the library.
+   * @param l the link's state.
+   * @param w the web lists.
+   * @returns the books.
+   */
+  const itemsOf = (id: string, l: LinkState, w: Record<string, WebState>): LibraryItem[] => {
+    if (!id) {
+      return [];
+    }
+    if (id === BOOKMANAGER_ID) {
+      if (!l.paired) {
+        return [];
+      }
+      return l.books.map((b) => ({
+        key: b.path,
+        name: b.name,
+        size: b.size,
+        available: l.up,
+        readAt: (offset: number, length: number) => {
+          const s = watcher.current;
+          return readBook(s.host, s.port, s.token, b.path, offset, length);
+        },
+        sliceFor: (offset: number, length: number, type: string) => {
+          const s = watcher.current;
+          return sliceUrl(s.host, s.port, s.token, b.path, offset, length, type);
+        },
+        downloadFor: (offset: number, length: number, type: string) => {
+          const s = watcher.current;
+          return {url: sliceUrl(s.host, s.port, s.token, b.path, offset, length, type), headers: {}};
+        },
+      }));
+    }
+    const list = w[id];
+    if (!list) {
+      return [];
+    }
+    return list.books.map((b) => ({
+      key: b.url,
+      name: decodeURIComponent(b.path.slice(b.path.lastIndexOf('/') + 1)),
+      size: b.size,
+      available: list.answered && b.size > 0,
+      readAt: webReadAt(b.url),
+      sliceFor: () => '',
+      downloadFor: (offset: number, length: number) => ({
+        url: b.url,
+        headers: {Range: `bytes=${offset}-${offset + length - 1}`},
+      }),
+    }));
+  };
+
+  /**
+   * The books in the library's order, as the Apple TV's: RECENT - the books
+   * opened here last first (any library's copy - by the book's identity),
+   * the others after by title; TITLE; AUTHOR (then title; a book with no
+   * author known after the others). A book not read yet (no title known)
+   * counts as never opened.
+   * @param list the books.
+   * @param c the covers' titles and authors.
+   * @param sort the order.
+   * @returns the books in that order.
+   */
+  const ordered = (list: LibraryItem[], c: CoverState, sort: LibrarySort): LibraryItem[] => {
+    const byText = (a: string, b: string) => a.localeCompare(b, undefined, {numeric: true, sensitivity: 'base'});
+    const keyed = list.map((item) => {
+      const meta = c.meta[item.key];
+      const title = covers.titleOf(item.key, item.name);
+      const at =
+        sort === 'recent' && meta && !meta.problem
+          ? book.openedAt(identityOf(meta.identifier, meta.title, title))
+          : 0;
+      return {item, title, author: meta ? meta.author : '', at};
+    });
+    keyed.sort((a, b) => {
+      if (sort === 'recent' && a.at !== b.at) {
+        return b.at - a.at;
+      }
+      if (sort === 'author' && a.author !== b.author) {
+        if (!a.author || !b.author) {
+          return a.author ? -1 : 1;
+        }
+        return byText(a.author, b.author);
+      }
+      return byText(a.title, b.title);
+    });
+    return keyed.map((k) => k.item);
+  };
+
+  /**
+   * Shows the library's menu (a ref for the key handler, a state to draw).
+   * @param m the menu.
+   */
+  const showLibMenu = (m: LibMenuState) => {
+    libMenuRef.current = m;
+    setLibMenu(m);
+  };
+
+  /**
+   * A book's menu (OK held on its cover): Open book when it can be opened,
+   * Select Library.
+   * @param key the book's key.
+   */
+  const openBookMenu = (key: string) => {
+    const item = itemsOf(shownRef.current, watcher.current, web.current).find((i) => i.key === key);
+    if (!item) {
+      return;
+    }
+    const meta = covers.current.meta[key];
+    const can = item.available && !(meta && meta.problem);
+    libRowRef.current = can ? 'open' : 'selectLibrary';
+    showLibMenu({
+      open: true,
+      bookKey: key,
+      title: covers.titleOf(key, item.name) + (can ? '' : ' - unavailable'),
+      rows: can ? ['open', 'selectLibrary'] : ['selectLibrary'],
+      since: Date.now(),
+    });
+    log(`library: the menu of ${item.name}${can ? '' : ' (unavailable)'}`);
+    go('libmenu');
+  };
+
+  /** The library's own menu (the Menu key or button). */
+  const openLibraryMenu = () => {
+    libRowRef.current = LIBRARY_ROWS[0];
+    showLibMenu({open: true, bookKey: '', title: 'Library', rows: LIBRARY_ROWS, since: Date.now()});
+    freeBytes().then(setFree);
+    log('library: its menu');
+    go('libmenu');
+  };
+
+  /** Closes the library's menu: back to the library. */
+  const closeLibMenu = () => {
+    setReturnKey(libMenuRef.current.bookKey);
+    showLibMenu(LIB_MENU_CLOSED);
+    if (modeRef.current === 'libmenu') {
+      go('library');
+    }
+  };
+
+  /**
+   * A row's value as the library's menu shows it.
+   * @param row the row.
+   * @returns the value ('' = none).
+   */
+  const libRowValue = (row: LibRow): string => {
+    switch (row) {
+      case 'sort':
+        return SORT_NAMES[librarySort];
+      case 'autoplay':
+        return autoplay ? 'On' : 'Off';
+      case 'storage':
+        return free < 0 ? '' : `${(free / 1e9).toFixed(2)} GB free`;
+      case 'about':
+        return `epubunum ${VERSION_TEXT}`;
+      default:
+        return '';
+    }
+  };
+
+  /**
+   * Left / Right on a row of the library's menu (OK on a row with a value: the next one).
+   * @param row the row.
+   * @param step 1 or -1.
+   */
+  const stepLibRow = (row: LibRow, step: number) => {
+    if (row === 'sort') {
+      const i = LIBRARY_SORTS.indexOf(librarySortRef.current);
+      const next = LIBRARY_SORTS[(i + step + LIBRARY_SORTS.length) % LIBRARY_SORTS.length];
+      librarySortRef.current = next;
+      setLibrarySort(next);
+      keepLibrarySort(next);
+      log(`library: order ${SORT_NAMES[next]}`);
+    } else if (row === 'autoplay') {
+      flipAutoplay();
+    }
+  };
+
+  /**
+   * OK on a row of the library's menu.
+   * @param row the row.
+   */
+  const chooseLibRow = (row: LibRow) => {
+    const m = libMenuRef.current;
+    if (openedByHold.current) {
+      openedByHold.current = false;
+      log("library: OK's release after the hold - not a choice");
+      return;
+    }
+    if (Date.now() - m.since < SELECT_GRACE_MS) {
+      log('library: a press on the menu just after it opened - not taken');
+      return;
+    }
+    if (row === 'open') {
+      const item = itemsOf(shownRef.current, watcher.current, web.current).find((i) => i.key === m.bookKey);
+      showLibMenu(LIB_MENU_CLOSED);
+      if (item) {
+        log(`library: Open book - ${item.name}`);
+        librarySince.current = 0;
+        open(item);
+      }
+    } else if (row === 'selectLibrary') {
+      showLibMenu(LIB_MENU_CLOSED);
+      openChooser();
+    } else if (libRowStepped(row)) {
+      stepLibRow(row, 1);
+    }
+  };
+
+  /** Select Library: its rows, the library shown focused. */  /** Select Library: its rows, the library shown focused. */
+  const openChooser = () => {
+    setChooserRow(Math.max(0, LIBRARIES.findIndex((l) => l.id === shown)));
+    log(`library: Select Library - ${libraryInfo(shown).name} shown`);
+    go('chooser');
+  };
+
+  /**
+   * A library chosen in Select Library: shown from now on (kept).
+   * BookManager with no address typed: the address panel.
+   * @param id the library.
+   */
+  const chooseLibrary = async (id: string) => {
+    if (Date.now() - chooserSince.current < SELECT_GRACE_MS) {
+      log('library: a press on Select Library just after it opened - not taken');
+      return;
+    }
+    setShown(id);
+    keepLibrary(id);
+    log(`library: ${libraryInfo(id).name} chosen`);
+    if (id === BOOKMANAGER_ID && !watcher.current.host) {
+      setTyped('');
+      go('address');
+      return;
+    }
+    go('library');
+  };
 
   /** The address panel's OK: kept, watched. */
   const saveAddress = async () => {
@@ -341,27 +823,37 @@ export const App = () => {
   };
 
   /**
-   * A book chosen: opened on its page, streamed from BookManager (/book for
-   * its files, /slice for its sound).
+   * A book chosen: opened on its page, streamed (BookManager's /book and
+   * /slice; a web library's HTTPS ranges - no sound yet: no /slice there).
    * @param chosen the book.
    */
-  const open = (chosen: LinkBook) => {
+  const open = (chosen: LibraryItem) => {
+    if (libMenuRef.current.open || openedByHold.current) {
+      return;
+    }
     if (Date.now() - librarySince.current < SELECT_GRACE_MS) {
       log('book: a press on the library just after it came back - not taken');
       return;
     }
-    const s = watcher.current;
-    setLastPath(chosen.path);
+    const meta = covers.current.meta[chosen.key];
+    if (meta && meta.problem) {
+      log(`library: chose ${chosen.name} - ${meta.problem}`);
+      return;
+    }
+    if (!chosen.available) {
+      log(
+        `library: chose ${chosen.name} - unavailable (` +
+          (shown === BOOKMANAGER_ID ? 'its BookManager is away' : "its library's list has not come") +
+          ')',
+      );
+      return;
+    }
+    setLastKey(chosen.key);
+    setReturnKey('');
     pageSince.current = Date.now();
     showMenu(MENU_CLOSED);
     go('book');
-    book.open(
-      chosen.name.replace(/\.epub$/i, ''),
-      chosen.size,
-      (offset: number, length: number) => readBook(s.host, s.port, s.token, chosen.path, offset, length),
-      (offset: number, length: number, type: string) =>
-        sliceUrl(s.host, s.port, s.token, chosen.path, offset, length, type),
-    );
+    book.open(covers.titleOf(chosen.key, chosen.name), chosen.size, chosen.readAt, chosen.sliceFor);
   };
 
   /**
@@ -501,26 +993,66 @@ export const App = () => {
     log(`book: autoplay ${book.autoplay ? 'on' : 'off'}`);
   };
 
-  /** The next speed (the library's Speed button). */
-  const nextRate = () => {
-    const i = SPEEDS.findIndex((v) => Math.abs(v - rateRef.current) < 0.001);
-    changeSpeed(SPEEDS[(i + 1) % SPEEDS.length]);
-  };
-
-  const status = !link.host
+  const shownWeb = shown && shown !== BOOKMANAGER_ID ? webState[shown] : undefined;
+  const shownName = libraryInfo(shown).name;
+  const items = ordered(itemsOf(shown, link, webState), cv, librarySort);
+  const status = !shown
+    ? ''
+    : shown !== BOOKMANAGER_ID
+    ? shownWeb && shownWeb.answered
+      ? `${shownName} - ${items.length} book${items.length === 1 ? '' : 's'}`
+      : shownWeb && shownWeb.why
+      ? `${shownName} - not reached (${shownWeb.why})`
+      : `${shownName} - asking for its books...`
+    : !link.host
     ? 'No BookManager address'
-    : !link.up
+    : !link.up && !link.books.length
     ? `Looking for BookManager at ${link.host}...`
+    : !link.up
+    ? `${link.name || 'BookManager'} - away, looking at ${link.host}...`
     : !link.paired
     ? `${link.name} - not paired with this TV`
-    : `${link.name} - ${link.books.length} books`;
+    : `${link.name} - ${link.books.length} book${link.books.length === 1 ? '' : 's'}`;
+  const emptyText =
+    shown === BOOKMANAGER_ID
+      ? link.up && !link.paired
+        ? 'Pair with BookManager to see its books.'
+        : 'No books to show yet.'
+      : shownWeb && shownWeb.why
+      ? `The ${shownName} library could not be reached (${shownWeb.why}). It is asked again every minute.`
+      : shownWeb && shownWeb.answered
+      ? `The ${shownName} library has no books yet.`
+      : `Asking the ${shownName} library for its books...`;
+  const coverWidth = Math.floor(
+    (screenWidth - 96 - COVER_GAP * (COVER_COLUMNS - 1)) / COVER_COLUMNS - 10,
+  );
 
   return (
     <View style={[styles.screen, mode === 'book' && styles.screenBook]}>
       {mode !== 'book' && (
         <View style={styles.header}>
           <Text style={styles.title}>epubunum</Text>
-          <Text style={styles.status}>{status}</Text>
+          <Text style={styles.status} numberOfLines={1}>
+            {status}
+          </Text>
+          {mode === 'library' && (
+            <View style={styles.headerButtons}>
+              <Button first={!items.length} label="Select Library" onPress={openChooser} />
+              <Button label="Menu" onPress={openLibraryMenu} />
+              {shown === BOOKMANAGER_ID && link.up && !link.paired && (
+                <Button first label="Pair with BookManager" onPress={pair} />
+              )}
+              {shown === BOOKMANAGER_ID && (
+                <Button
+                  label="BookManager's address"
+                  onPress={async () => {
+                    setTyped(await managerHost());
+                    go('address');
+                  }}
+                />
+              )}
+            </View>
+          )}
         </View>
       )}
 
@@ -547,6 +1079,34 @@ export const App = () => {
         </View>
       )}
 
+      {mode === 'libmenu' && (
+        <LibraryMenu
+          menu={libMenu}
+          valueOf={libRowValue}
+          onFocusRow={(row) => {
+            libRowRef.current = row;
+          }}
+          onChoose={chooseLibRow}
+        />
+      )}
+
+      {mode === 'chooser' && (
+        <View style={styles.panel}>
+          <Text style={styles.panelTitle}>Select Library</Text>
+          {LIBRARIES.map((l, i) => (
+            <Button
+              key={l.id}
+              first={l.id === shown || (!shown && i === 0)}
+              label={l.id === shown ? `${l.name}  (shown)` : l.name}
+              onPress={() => chooseLibrary(l.id)}
+              onFocused={() => setChooserRow(i)}
+            />
+          ))}
+          <Text style={styles.hint}>{LIBRARIES[chooserRow] ? LIBRARIES[chooserRow].about : ''}</Text>
+          <Text style={styles.hint}>OK chooses, Back closes.</Text>
+        </View>
+      )}
+
       {mode === 'code' && (
         <View style={styles.panel}>
           <Text style={styles.panelTitle}>The code BookManager shows</Text>
@@ -562,37 +1122,39 @@ export const App = () => {
       )}
 
       {mode === 'library' && (
-        <View style={styles.body}>
-          <FlatList
-            style={styles.list}
-            data={link.paired ? link.books : []}
-            keyExtractor={(b: LinkBook) => b.path}
-            renderItem={({item, index}: {item: LinkBook; index: number}) => (
-              <BookRow
-                book={item}
-                current={item.path === lastPath}
+        <FlatList
+          key={`grid${COVER_COLUMNS}`}
+          style={styles.grid}
+          data={items}
+          numColumns={COVER_COLUMNS}
+          columnWrapperStyle={styles.gridRow}
+          // drawn at the start up to the book opened last (it takes the focus), two rows at least
+          initialNumToRender={
+            Math.max(0, items.findIndex((b: LibraryItem) => b.key === (returnKey || lastKey))) + COVER_COLUMNS * 2
+          }
+          windowSize={3}
+          keyExtractor={(b: LibraryItem) => b.key}
+          renderItem={({item, index}: {item: LibraryItem; index: number}) => {
+            const meta = cv.meta[item.key];
+            return (
+              <CoverTile
+                title={covers.titleOf(item.key, item.name)}
+                author={meta ? meta.author : ''}
+                uri={cv.images[item.key] || ''}
+                available={item.available}
+                problem={meta ? meta.problem : item.size > 0 ? '' : 'no size'}
+                current={item.key === lastKey}
+                first={(returnKey || lastKey) ? item.key === (returnKey || lastKey) : index === 0}
+                width={coverWidth}
                 onPress={() => open(item)}
-                first={lastPath ? item.path === lastPath : index === 0}
+                onFocused={() => {
+                  focusedKey.current = item.key;
+                }}
               />
-            )}
-            ListEmptyComponent={
-              <Text style={styles.hint}>
-                {link.up && !link.paired ? 'Pair with BookManager to see its books.' : 'No books to show yet.'}
-              </Text>
-            }
-          />
-          <View style={styles.side}>
-            {link.up && !link.paired && <Button first label="Pair with BookManager" onPress={pair} />}
-            <Button
-              label="BookManager's address"
-              onPress={async () => {
-                setTyped(await managerHost());
-                go('address');
-              }}
-            />
-            <Button label={`Speed ${rate.toFixed(2)}`} onPress={nextRate} />
-          </View>
-        </View>
+            );
+          }}
+          ListEmptyComponent={<Text style={styles.hint}>{emptyText}</Text>}
+        />
       )}
 
       {mode !== 'book' && (
@@ -623,7 +1185,7 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     marginBottom: 12,
   },
   title: {
@@ -633,40 +1195,72 @@ const styles = StyleSheet.create({
     marginRight: 24,
   },
   status: {
+    flex: 1,
+    flexShrink: 1,
     color: '#C8C8C8',
     fontSize: 22,
   },
-  body: {
-    flex: 1,
+  headerButtons: {
     flexDirection: 'row',
+    flexShrink: 0,
+    marginLeft: 16,
   },
-  list: {
+  grid: {
     flex: 1,
-    marginRight: 24,
   },
-  side: {
-    width: 420,
+  gridRow: {
+    justifyContent: 'flex-start',
+    marginBottom: 8,
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  tile: {
     borderWidth: 3,
     borderColor: 'transparent',
     borderRadius: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    marginBottom: 4,
-    backgroundColor: '#1E2740',
+    padding: 2,
+    marginRight: COVER_GAP - 10,
   },
-  rowText: {
-    flex: 1,
+  cover: {
+    backgroundColor: '#3A3F52',
+    borderRadius: 6,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  faint: {
+    opacity: 0.45,
+  },
+  coverTitle: {
     color: '#FFFFFF',
-    fontSize: 22,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+    padding: 6,
   },
-  rowSize: {
+  coverOver: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  coverOverText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    padding: 4,
+  },
+  tileTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    marginTop: 4,
+  },
+  tileAuthor: {
     color: '#9AA0B0',
-    fontSize: 18,
-    marginLeft: 12,
+    fontSize: 11,
   },
   current: {
     color: '#FFD700',

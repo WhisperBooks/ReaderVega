@@ -100,3 +100,41 @@ export async function keepAutoplay(on: boolean): Promise<void> {
 export async function keepTextSize(scale: number): Promise<void> {
   await AsyncStorage.setItem(KEY_TEXT_SIZE, String(scale));
 }
+
+/** Storage key of the library shown ("bookmanager", "public"). */
+const KEY_LIBRARY = 'library';
+
+/**
+ * The library shown, as chosen in Select Library ('' = never chosen).
+ * @returns its id.
+ */
+export async function keptLibrary(): Promise<string> {
+  return (await AsyncStorage.getItem(KEY_LIBRARY)) ?? '';
+}
+
+/**
+ * Keeps the library shown.
+ * @param id its id.
+ */
+export async function keepLibrary(id: string): Promise<void> {
+  await AsyncStorage.setItem(KEY_LIBRARY, id);
+}
+
+/** Storage key of the library's order ("recent", "title", "author"). */
+const KEY_LIBRARY_SORT = 'librarySort';
+
+/**
+ * The library's order ('' = never chosen: Recent).
+ * @returns its name.
+ */
+export async function keptLibrarySort(): Promise<string> {
+  return (await AsyncStorage.getItem(KEY_LIBRARY_SORT)) ?? '';
+}
+
+/**
+ * Keeps the library's order.
+ * @param sort its name.
+ */
+export async function keepLibrarySort(sort: string): Promise<void> {
+  await AsyncStorage.setItem(KEY_LIBRARY_SORT, sort);
+}

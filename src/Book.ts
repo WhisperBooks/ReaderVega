@@ -68,7 +68,7 @@ export interface BookState {
 /** Told at every change. */
 export type BookListener = (state: BookState) => void;
 
-/** Makes the /slice address of part of the book. */
+/** Makes the /slice address of part of the book ('' = none: the book's sound cannot be played). */
 export type SliceFor = (offset: number, length: number, type: string) => string;
 
 /** The state with no book. */
@@ -97,6 +97,8 @@ const EARLY = 0.02;
 const BACK_GRACE = 1.5;
 /** Storage key of the places: a JSON object, a book's identity -> its Place. */
 const KEY_PLACES = 'places';
+/** Storage key of when each book was last opened here: a JSON object, a book's identity -> ms since 1970 (the library's Recent). */
+const KEY_OPENED = 'opened';
 /** A place is kept at most this often while reading, ms (and at once at a pause, a move, a close). */
 const SAVE_EVERY_MS = 2000;
 
@@ -117,7 +119,7 @@ interface Place {
  * @param name the file's name.
  * @returns the identity.
  */
-function identityOf(identifier: string, title: string, name: string): string {
+export function identityOf(identifier: string, title: string, name: string): string {
   return identifier || title ? identifier + '|' + title : name;
 }
 
@@ -178,6 +180,8 @@ export class Book {
   private identity = '';
   /** Every book's place, read at the first open. */
   private places: Record<string, Place> | null = null;
+  /** When each book was last opened, by identity (read at the start - loadOpened). */
+  private opened: Record<string, number> = {};
   /** The id to go to when the chapter being read is shown ('' = its start). */
   private pendingAt = '';
   /** When the place was last kept, ms. */
@@ -312,6 +316,10 @@ export class Book {
         return;
       }
       this.identity = identityOf(pkg.identifier, pkg.title, name);
+      this.opened = {...this.opened, [this.identity]: Date.now()};
+      Storage.setItem(KEY_OPENED, JSON.stringify(this.opened)).catch((e) =>
+        log('book: the opened time not kept - ' + errorText(e)),
+      );
       const places = await this.loadPlaces();
       if (mine !== this.generation) {
         return;
@@ -398,8 +406,13 @@ export class Book {
           this.audioWhy.set(audio, 'compressed in the book (only stored audio is played where it lies)');
         } else {
           const offset = await zip.dataOffset(audio);
-          this.audioUrls.set(audio, sliceFor(offset, entry.size, audioType(audio) || 'audio/mp4'));
-          log(`sound: ${audio} at ${offset}, ${(entry.size / 1048576).toFixed(1)} MB`);
+          const url = sliceFor(offset, entry.size, audioType(audio) || 'audio/mp4');
+          if (url) {
+            this.audioUrls.set(audio, url);
+            log(`sound: ${audio} at ${offset}, ${(entry.size / 1048576).toFixed(1)} MB`);
+          } else {
+            this.audioWhy.set(audio, 'no sound from this library on this TV yet');
+          }
         }
       }
     } catch (e) {
@@ -948,6 +961,29 @@ export class Book {
     } else {
       this.startClip(0);
     }
+  }
+
+  /**
+   * When each book was last opened, read back (once, at the start).
+   */
+  async loadOpened(): Promise<void> {
+    try {
+      const text = await Storage.getItem(KEY_OPENED);
+      const read = text ? JSON.parse(text) : {};
+      this.opened = read && typeof read === 'object' ? read : {};
+    } catch (e) {
+      log('book: the opened times not read - ' + errorText(e));
+      this.opened = {};
+    }
+  }
+
+  /**
+   * When a book was last opened here.
+   * @param identity its identity (identityOf).
+   * @returns ms since 1970 (0 = never).
+   */
+  openedAt(identity: string): number {
+    return this.opened[identity] || 0;
   }
 
   /**
