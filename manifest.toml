@@ -20,6 +20,11 @@ id = "/com.amazon.kepler.net.net_manager@INetManager"
 [[wants.service]]
 id = "com.amazon.inputd.service"
 
+# zip 06: the on-screen keyboard for a TextInput (Amazon's "On-Screen
+# Keyboard Not Available" page) - BookManager's address
+[[wants.service]]
+id = "com.amazon.inputmethod.service"
+
 # the network (fetch / XMLHttpRequest to BookManager and the Public library)
 [[wants.service]]
 id = "com.amazon.network.service"
@@ -52,6 +57,10 @@ id = "com.amazon.audio.stream"
 [[wants.service]]
 id = "com.amazon.audio.control"
 
+# zip 03: "Unable connect to 'com.amazon.audio.system'. Missing the permissions" at every key
+[[wants.service]]
+id = "com.amazon.audio.system"
+
 [offers]
 [[offers.service]]
 id = "com.amazon.gipc.uuid.*"
@@ -62,3 +71,10 @@ id = "com.epubunum.reader.main"
 runtime-module = "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeKepler_0"
 launch-type = "singleton"
 categories = ["com.amazon.category.main"]
+
+# zip 04: the media player refused BookManager's http /slice - "Cleartext
+# check: no cleartext policy configured, blocking HTTP" (Amazon's WebView
+# page: no section = every http request blocked). BookManager is on the
+# home network, by IP, plain http (notes/Link-protocol.md).
+[network-traffic-policy.cleartext]
+allowed-domains = ["*"]

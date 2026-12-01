@@ -1,6 +1,6 @@
 // ReaderVega - epubunum's reader for Vega Fire TV.
 
-import {AsyncStorage} from '@amazon-devices/react-native-kepler';
+import {Storage as AsyncStorage} from './Storage';
 import {encode, http, HttpAnswer} from './Http';
 
 /** BookManager's first HTTP port (LINK_HTTP_PORT); it takes the first free of ten. */

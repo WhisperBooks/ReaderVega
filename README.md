@@ -17,8 +17,15 @@ way: see Epubunum's `notes/Link-protocol.md`.
 ## Status
 
 Started 2026-11-30, made from Amazon's helloWorld template (Vega SDK 2.0,
-React Native 0.83). Today it is a screen of probes (the network, the
-sound, the remote) - not a reader yet. `CLAUDE.md` has the plan and where it stands.
+React Native 0.83). Today: BookManager by a typed address, pairing, its
+books listed, and a book opened on its page - streamed (nothing is kept
+on the stick), read aloud with the words lit. Not yet: the Public
+library, places kept, menus and settings. `CLAUDE.md` has the plan and
+where it stands.
+
+To stop the app fully (Back never leaves it): `vega device terminate-app
+--appName com.epubunum.reader.main` from the Mac, or `vlcm terminate-app
+--pkg-id com.epubunum.reader` in the stick's shell.
 
 ## Building
 
