@@ -16,6 +16,46 @@ target = "2.0"
 [[wants.module]]
 id = "/com.amazon.kepler.net.net_manager@INetManager"
 
+# the remote's keys (TVEventHandler)
+[[wants.service]]
+id = "com.amazon.inputd.service"
+
+# the network (fetch / XMLHttpRequest to BookManager and the Public library)
+[[wants.service]]
+id = "com.amazon.network.service"
+
+[[wants.privilege]]
+id = "com.amazon.network.privilege.net-info"
+
+# the book's audio: @amazon-devices/react-native-w3cmedia (Amazon's README)
+[[wants.service]]
+id = "com.amazon.mediametrics.service"
+
+[[wants.service]]
+id = "com.amazon.media.server"
+
+[[wants.service]]
+id = "com.amazon.gipc.uuid.*"
+
+[[wants.service]]
+id = "com.amazon.media.playersession.service"
+
+[[wants.service]]
+id = "com.amazon.mediabuffer.service"
+
+[[wants.service]]
+id = "com.amazon.mediatransform.service"
+
+[[wants.service]]
+id = "com.amazon.audio.stream"
+
+[[wants.service]]
+id = "com.amazon.audio.control"
+
+[offers]
+[[offers.service]]
+id = "com.amazon.gipc.uuid.*"
+
 [components]
 [[components.interactive]]
 id = "com.epubunum.reader.main"

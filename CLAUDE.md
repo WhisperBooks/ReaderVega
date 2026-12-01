@@ -31,9 +31,8 @@ the older ones to archive/CLAUDE.001.
 - Answer simple questions directly and briefly first. A message that
   arrives mid-task is answered in the same turn.
 - A COMMAND GIVEN TO THE OWNER IS GIVEN IN FULL: every argument, with his
-  real folders. This repository on the Mac: TO BE CONFIRMED (asked
-  2026-11-30 23:xx - /Volumes/SN770/src/ReaderVega, beside ReaderTVOS,
-  assumed until answered). Epubunum on Windows: C:\src\epubunum. A
+  real folders. This repository on the Mac: /Volumes/SN770/src/ReaderVega
+  (confirmed 2026-12-01). Epubunum on Windows: C:\src\epubunum. A
   folder not known is asked for.
 - Ask one precise question where a wrong guess would cost a zip.
 - NO UNZIP COMMANDS with a delivery - name the zip, what it goes on top
@@ -106,15 +105,19 @@ the older ones to archive/CLAUDE.001.
   Vega 2.0; the stick is armv7, the Virtual Device on an M-series Mac
   aarch64), from the repository folder:
 
+      cd /Volumes/SN770/src/ReaderVega
       npm install
       npm run build:app
-      vega device install-app --packagePath build/armv7-release/ReaderVega_armv7.vpkg
+      vega device install-app --packagePath "build/private/kepler/@amazon-devices/readervega/0.1/vega/armv7/Release/@amazon-devices/readervega_armv7.vpkg"
       vega device launch-app --appName com.epubunum.reader.main
 
-  (the .vpkg's name and the component id are the template's - checked
-  against the real files after the template is pushed). The Virtual
-  Device: `vega virtual-device start`, then
-  `vega run-app build/aarch64-release/ReaderVega_aarch64.vpkg com.epubunum.reader.main -d VirtualDevice`.
+  (the .vpkg is where the build put it on 2026-12-01 - not Amazon's
+  page's build/armv7-release/; the "0.1" follows manifest.toml's
+  version; buildinfo.json, written by the build, names every .vpkg - it
+  is git-ignored since zip 02). The build makes armv7, aarch64 and
+  x86_64 (package.json's kepler targets). A library added with `vega
+  project install <name>` (the SDK's way - it keeps package.json and
+  the OS's versions in step).
 - Validate the manifest: `vega exec vpt validate <absolute path>/manifest.toml`.
 - THE LOG: not found yet in Amazon's pages ("Debug App Crashes" /
   "Monitor App Performance" to read) - console.log and a log of our own
@@ -163,7 +166,10 @@ at the end) or marked as a third party's or as NOT FOUND - to be tried.
    uLink's TLinkServer already answers /pair and /pair/confirm (the
    builder's pairing), but BookManager sets no OnPairCode and keys its
    readers by id: (b) is an EpubUnum zip (BookManager shows the code,
-   keeps the reader) + notes/Link-protocol.md. ASKED THE OWNER.
+   keeps the reader) + notes/Link-protocol.md. DECIDED (b) (owner
+   2026-12-01 07:31) - DONE in EpubUnum zip 539 (BookManager shows the
+   code; notes/Link-protocol.md 6a); tried by curl from the Mac 08:04:
+   the code shown, the token given.
 5. THE BOOK: no zlib / pako / XML library on Amazon's list; "a pure
    JavaScript package that works with regular React Native will likely
    work". Hermes runs the JS; a Uint8Array global method support is
@@ -255,8 +261,8 @@ at the end) or marked as a third party's or as NOT FOUND - to be tried.
 - notes/Vega.md section 8: answered by this file's "What Amazon's Vega
   2.0 pages say" - copy the answers, the sources, and what the probes
   find.
-- notes/Link-protocol.md: the reader-started pairing, if the owner
-  chooses (b) - in the EpubUnum zip that changes BookManager.
+- (notes/Link-protocol.md 6a, the reader-started pairing: done in
+  EpubUnum zip 539.)
 
 ## Sources (Amazon Developer, Vega 2.0 unless said)
 - Build Your App: developer.amazon.com/docs/vega/2.0/build-an-app.html
@@ -282,4 +288,59 @@ at the end) or marked as a third party's or as NOT FOUND - to be tried.
 NO PACKAGE CHANGE. Files: README.md, CLAUDE.md. No code, no version
 file yet (src/Version.ts comes with the first code, zip 02).
 
-Last number used: 01
+## The template (pushed 2026-12-01 as 64bce9d "Hello Vega")
+- Made by `vega project generate --template helloWorld --name ReaderVega
+  --packageId com.epubunum.reader --outputDir ReaderVega-template`, then
+  `vega project update-manifest --os-min 2.0 --os-version 2.0` (it took
+  the OS modules out of manifest.toml: `vega build` inserts them). React
+  19.2, react-native 0.83.0, @amazon-devices/react-native-kepler ~4.0.0.
+  npm's deprecation warnings and audit's "vulnerabilities" are the
+  template's build tools on the Mac: left alone (never `npm audit fix`).
+- index.js has the template's `LogBox.ignoreAllLogs()` with Amazon's
+  comment "problem with nested text not working currently" - the page
+  (nested Text spans for the lit word) is probed in zip 02.
+- Left from the template, unused since zip 02: src/components/Tile.tsx,
+  src/data/tiles.tsx, src/assets/*.png, test/*.spec.tsx (`npm test`
+  fails on them; the build does not run it) - to go in a later zip.
+
+## Zip 02 (on top of 64bce9d "Hello Vega"): the probes
+manifest.toml changed (a reinstall); a LIBRARY ADDED by command, not in
+the zip: `vega project install @amazon-devices/react-native-w3cmedia`
+AFTER the zip is on (it may add to manifest.toml and package.json).
+Files: src/App.tsx (the template's screen replaced), src/Version.ts,
+src/Log.ts, src/Http.ts, src/Link.ts, src/Zip.ts, src/ProbeConfig.ts,
+manifest.toml, .gitignore (buildinfo.json), CLAUDE.md.
+- One screen: buttons 1 - 9 down the left; on the right the nested-Text
+  probe (a word lit every 400 ms) and the log (also console.log,
+  "epubunum:"). 1 /info on BookManager (ProbeConfig's address, the ten
+  ports; the token kept for its name checked); 2 pair (6a: the code
+  shown on BookManager, typed here with Up / Down / Left / Right, OK);
+  3 /books, each press the next book; 4 the book's ZIP directory over
+  /book (XHR arraybuffer) and its largest stored audio entry played by
+  /slice (http) in w3cmedia's AudioPlayer, every event logged; 5 the
+  Public library by https (list, Range 0-0, the ZIP directory by
+  ranges); 6 seek +30 s; 7 playbackRate 1.25; 8 play / pause; 9 stop.
+  Every remote key logged ("key: <type> action <0/1>"); Back kept
+  (returns true). A "sound:" line every 5 s while a player exists
+  (time, timeupdates in 5 s, the speed measured).
+- Link.ts: the reader id (32 hex, AsyncStorage "readerId"), the tokens
+  by BookManager's name ("linkTokens"), /info, /pair, /pair/confirm,
+  /books, /book, the /slice address. Zip.ts: ReaderTVOS's ZipArchive's
+  directory and local header in TypeScript.
+- Manifest: wants com.amazon.inputd.service, com.amazon.network.service
+  + the privilege com.amazon.network.privilege.net-info (from a third
+  party's working manifest - not in Amazon's pages read), the eight
+  media services and offers com.amazon.gipc.uuid.* (Amazon's w3cmedia
+  README).
+- TO SEE (the answers for CLAUDE.md's points 2, 6, 7, 8): does
+  AsyncStorage load (the reader id line); 1's line (http to the LAN);
+  2 paired; 4 "zip: N entries" (XHR arraybuffer) and whether the sound
+  PLAYS from http /slice (or "ERROR code"), seeks (6), takes 1.25 (7:
+  the 5 s line's speed ~1.25 or ~1.00), how often timeupdate comes;
+  5's lines (https ranges, 206); which keys arrive (menu? playpause?
+  back?) and their actions when held; the lit word moving in the
+  sample (nested Text); the screen saver while playing / paused.
+- NOT KNOWN until it runs: the whole of it - nothing here was compiled
+  against the real libraries (checked only with stand-in types here).
+
+Last number used: 02
